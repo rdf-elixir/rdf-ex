@@ -11,11 +11,11 @@ defmodule RDF.Query.BGP do
 
   alias RDF.Star.Statement
 
-  @type variable :: String.t()
+  @type variable :: atom
   @type triple_pattern :: {
-          subject :: variable | Statement.subject(),
+          subject :: variable | Statement.subject() | triple_pattern,
           predicate :: variable | Statement.predicate(),
-          object :: variable | Statement.object()
+          object :: variable | Statement.object() | triple_pattern
         }
   @type triple_patterns :: list(triple_pattern)
 
@@ -24,7 +24,7 @@ defmodule RDF.Query.BGP do
   @doc """
   Return a list of all variables in a BGP.
   """
-  @spec variables(any) :: [atom]
+  @spec variables(any) :: [variable]
   def variables(bgp)
 
   def variables(%__MODULE__{triple_patterns: triple_patterns}), do: variables(triple_patterns)
