@@ -24,16 +24,19 @@ Migration guides for the various versions can be found in the [Wiki](https://git
 - fully compatible with the RDF 1.1 specification
 - support of the [RDF-star] extension
 - in-memory data structures for RDF descriptions, RDF graphs and RDF datasets
+- a uniform API for working with descriptions, graphs and datasets through the RDF.Data protocol, with Enum-like functions for iteration and transformation
+- Elixir-native access to the data structures via the Access behaviour
 - basic graph pattern matching against the in-memory data structures with streaming-support
 - execution of [SPARQL] queries against the in-memory data structures with the [SPARQL.ex] package or against any SPARQL endpoint with the [SPARQL.Client] package
 - RDF vocabularies as Elixir modules for safe, i.e. compile-time checked and concise usage of IRIs
+- flexible namespaces as a more dynamic alternative to strict vocabularies, similar to JSON-LD contexts
 - most of the important XML schema datatypes for RDF literals
 - support for custom datatypes for RDF literals, incl. as derivations of XSD datatypes via facets 
 - sigils for the most common types of nodes, i.e. IRIs, literals, blank nodes and lists
 - a DSL resembling Turtle to build RDF descriptions or full RDF graphs in Elixir
 - implementations for the [N-Triples], [N-Quads], [Turtle] and [TriG] serialization formats (including the respective RDF-star extensions); [JSON-LD] and [RDF-XML] are available with the separate [JSON-LD.ex] and [RDF-XML.ex] packages
-- implementation of the [RDF Dataset Canonicalization] algorithm  
-- validation of RDF data against [ShEx] schemas with the [ShEx.ex] package
+- streaming support for reading and writing large [N-Triples] and [N-Quads] documents
+- implementation of the [RDF Dataset Canonicalization] algorithm
 - mapping of RDF data structures to Elixir structs and back with [Grax]
 
 
@@ -82,7 +85,6 @@ The development of this project was partly sponsored by
 [RDF-XML.ex]:           https://hex.pm/packages/rdf_xml
 [SPARQL.ex]:            https://hex.pm/packages/sparql
 [SPARQL.Client]:        https://hex.pm/packages/sparql_client
-[ShEx.ex]:              https://hex.pm/packages/shex
 [Grax]:                 https://hex.pm/packages/grax
 [RDF-star]:             https://w3c.github.io/rdf-star/cg-spec
 [N-Triples]:            https://www.w3.org/TR/n-triples/
@@ -96,5 +98,4 @@ The development of this project was partly sponsored by
 [CSVW]:                 https://www.w3.org/TR/tabular-data-model/
 [HDT]:                  http://www.rdfhdt.org/
 [SPARQL]:               https://www.w3.org/TR/sparql11-overview/
-[ShEx]:                 https://shex.io/
 [RDF Dataset Canonicalization]: https://www.w3.org/TR/rdf-canon/
