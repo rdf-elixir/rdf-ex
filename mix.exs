@@ -105,6 +105,10 @@ defmodule RDF.Mixfile do
         "format --check-formatted",
         "test --warnings-as-errors",
         "credo"
+      ],
+      dcheck: [
+        "dialyzer",
+        "docs --warnings-as-errors"
       ]
     ]
   end
