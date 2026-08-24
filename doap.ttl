@@ -22,6 +22,7 @@
                           , <http://www.w3.org/TR/n-quads/>
                           , <http://www.w3.org/TR/n-triples/>
                           , <http://www.w3.org/TR/turtle/>
+                          , <http://www.w3.org/TR/trig/>
                           , <https://w3c.github.io/rdf-star/rdf-star-cg-spec.html>
   ; doap:homepage       <https://rdf-elixir.dev/>
   ; doap:repository     <https://github.com/rdf-elixir/rdf-ex>
