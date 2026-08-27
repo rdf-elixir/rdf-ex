@@ -1,0 +1,216 @@
+defmodule RDF.Bench.Report do
+  @moduledoc """
+  A `Benchee.Formatter` writing GitHub-flavored Markdown reports.
+
+  Used instead of the `benchee_markdown` package, which renders every table as
+  raw HTML with inline styles — and emits an unclosed `<tr>` in its comparison
+  template — which several Markdown renderers display unreadably.
+
+  Tables are emitted unpadded, so a changed number touches exactly one line of a
+  committed baseline instead of reflowing the whole table.
+
+  Everything here builds on the public `Benchee.Conversion` API, so the reports
+  don't depend on Benchee internals.
+  """
+
+  @behaviour Benchee.Formatter
+
+  alias Benchee.Conversion
+  alias Benchee.Conversion.{Count, DeviationPercent, Duration, Memory}
+
+  @impl Benchee.Formatter
+  def format(suite, opts \\ %{}) do
+    Enum.join(
+      [
+        "# " <> (suite.configuration.title || "Benchmark"),
+        "Benchmark run from #{DateTime.utc_now() |> DateTime.to_string()} UTC",
+        "## System",
+        system_table(suite.system, opts[:machine]),
+        "## Configuration",
+        configuration_table(suite.configuration),
+        "## Statistics",
+        statistics(suite)
+      ],
+      "\n\n"
+    ) <> "\n"
+  end
+
+  @impl Benchee.Formatter
+  def write(markdown, %{file: file}) do
+    File.mkdir_p!(Path.dirname(file))
+    File.write!(file, markdown)
+  end
+
+  def write(_markdown, _opts) do
+    raise """
+    #{inspect(__MODULE__)} needs a file to write the report to:
+
+        formatters: [{#{inspect(__MODULE__)}, file: "bench/results/my-report.md"}]
+    """
+  end
+
+  defp statistics(suite) do
+    Enum.map_join(input_names(suite), "\n\n", &input_section(suite, &1))
+  end
+
+  # `input_names` is empty for suites defined without `inputs:`
+  defp input_names(%{configuration: %{input_names: []}}), do: [nil]
+  defp input_names(%{configuration: %{input_names: names}}), do: names
+
+  defp input_section(suite, input) do
+    scenarios = scenarios(suite, input)
+    units = Conversion.units(scenarios, suite.configuration.unit_scaling)
+
+    [
+      {input, "### Input: #{input}"},
+      {true, "#### Run Time\n\n" <> run_time_table(scenarios, units)},
+      {length(scenarios) > 1,
+       "#### Run Time Comparison\n\n" <> comparison_table(scenarios, units)},
+      {suite.configuration.memory_time > 0,
+       "#### Memory Usage\n\n" <> memory_table(scenarios, units)},
+      {suite.configuration.reduction_time > 0,
+       "#### Reduction Count\n\n" <> reduction_table(scenarios, units)}
+    ]
+    |> Enum.filter(&elem(&1, 0))
+    |> Enum.map_join("\n\n", &elem(&1, 1))
+  end
+
+  defp scenarios(suite, nil), do: suite.scenarios
+  defp scenarios(suite, input), do: Enum.filter(suite.scenarios, &(&1.input_name == input))
+
+  defp run_time_table(scenarios, units) do
+    table(
+      ["Name", "IPS", "Average", "Deviation", "Median", "99th %"],
+      [:left, :right, :right, :right, :right, :right],
+      Enum.map(scenarios, fn %{name: name, run_time_data: %{statistics: statistics}} ->
+        [
+          name,
+          ips(statistics.ips, units),
+          duration(statistics.average, units),
+          DeviationPercent.format(statistics.std_dev_ratio),
+          duration(statistics.median, units),
+          duration(statistics.percentiles[99], units)
+        ]
+      end)
+    )
+  end
+
+  defp comparison_table([reference | rest], units) do
+    table(
+      ["Name", "IPS", "Slower"],
+      [:left, :right, :right],
+      [[reference.name, ips(reference.run_time_data.statistics.ips, units), ""]] ++
+        Enum.map(rest, fn %{name: name, run_time_data: %{statistics: statistics}} ->
+          [name, ips(statistics.ips, units), factor(statistics.relative_more)]
+        end)
+    )
+  end
+
+  defp memory_table(scenarios, units) do
+    measurement_table(scenarios, & &1.memory_usage_data.statistics, &memory(&1, units))
+  end
+
+  defp reduction_table(scenarios, units) do
+    measurement_table(scenarios, & &1.reductions_data.statistics, &reductions(&1, units))
+  end
+
+  defp measurement_table([reference | rest], statistics, format) do
+    average = &format.(statistics.(&1).average)
+
+    if rest == [] do
+      table(["Name", "Average"], [:left, :right], [[reference.name, average.(reference)]])
+    else
+      table(
+        ["Name", "Average", "Factor"],
+        [:left, :right, :right],
+        [[reference.name, average.(reference), ""]] ++
+          Enum.map(rest, fn scenario ->
+            [scenario.name, average.(scenario), factor(statistics.(scenario).relative_more)]
+          end)
+      )
+    end
+  end
+
+  defp system_table(system, machine) do
+    table(
+      ["System", "Value"],
+      [:left, :left],
+      [
+        ["Machine", machine || "unknown"],
+        ["Operating System", system.os],
+        ["CPU Information", system.cpu_speed],
+        ["Number of Available Cores", system.num_cores],
+        ["Available Memory", system.available_memory],
+        ["Elixir Version", system.elixir],
+        ["Erlang Version", system.erlang],
+        ["Benchee Version", Application.spec(:benchee, :vsn)],
+        ["Commit", commit()]
+      ]
+    )
+  end
+
+  defp commit do
+    case System.cmd("git", ~w[rev-parse --short HEAD], stderr_to_stdout: true) do
+      {sha, 0} -> String.trim(sha) <> if(dirty?(), do: " (dirty)", else: "")
+      _ -> "unknown"
+    end
+  end
+
+  # scoped to what can affect a measurement, so unrelated edits elsewhere in the
+  # working tree don't mark every report dirty
+  defp dirty? do
+    match?(
+      {output, 0} when output != "",
+      System.cmd("git", ~w[status --porcelain -- lib src mix.exs bench])
+    )
+  end
+
+  defp configuration_table(configuration) do
+    table(
+      ["Setting", "Value"],
+      [:left, :left],
+      [
+        [":warmup", Duration.format(configuration.warmup)],
+        [":time", Duration.format(configuration.time)],
+        [":memory_time", Duration.format(configuration.memory_time)],
+        [":reduction_time", Duration.format(configuration.reduction_time)],
+        [":max_sample_size", configuration.max_sample_size],
+        [":parallel", configuration.parallel]
+      ]
+    )
+  end
+
+  defp ips(count, units), do: Count.format({Count.scale(count, units.ips), units.ips})
+
+  defp duration(duration, units) do
+    Duration.format({Duration.scale(duration, units.run_time), units.run_time})
+  end
+
+  defp memory(memory, units),
+    do: Memory.format({Memory.scale(memory, units.memory), units.memory})
+
+  defp reductions(count, units) do
+    Count.format({Count.scale(count, units.reduction_count), units.reduction_count})
+  end
+
+  defp factor(:infinity), do: "—"
+  defp factor(nil), do: ""
+  defp factor(more) when is_float(more), do: "#{Float.round(more, 2)}x"
+  defp factor(more), do: "#{more}x"
+
+  defp table(headers, alignments, rows) do
+    Enum.join([row(headers), separator(alignments) | Enum.map(rows, &row/1)], "\n")
+  end
+
+  defp row(cells), do: "| " <> Enum.map_join(cells, " | ", &cell/1) <> " |"
+
+  defp separator(alignments) do
+    "|" <>
+      Enum.map_join(alignments, "|", fn
+        :left -> " --- "
+        :right -> " ---: "
+      end) <> "|"
+  end
+
+  defp cell(value), do: value |> to_string() |> String.replace("|", "\\|")
+end

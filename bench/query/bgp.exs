@@ -1,3 +1,5 @@
+Code.require_file(Path.expand("../support/setup.exs", __DIR__))
+
 defmodule NS do
   use RDF.Vocabulary.Namespace
 
@@ -10,22 +12,23 @@ defmodule NS do
 end
 
 alias NS.{MF, RDFT}
+alias RDF.Bench
 alias RDF.NS.RDFS
 alias RDF.Query.BGP
 
 test_graph =
-  RDF.Turtle.read_file!("test/data/TURTLE-TESTS/manifest.ttl",
+  RDF.Turtle.read_file!("test/data/rdf-tests/rdf11/rdf-turtle/manifest.ttl",
     base: "http://www.w3.org/2013/TurtleTests/"
   )
 
 all_query = %BGP{triple_patterns: [{:s, :p, :o}]}
 
-Benchee.run(%{
+Bench.run("query/bgp/take_first", %{
   "take 1 from BGP.Simple" => fn -> BGP.Simple.stream(all_query, test_graph) |> Enum.take(1) end,
   "take 1 from BGP.Stream" => fn -> BGP.Stream.stream(all_query, test_graph) |> Enum.take(1) end
 })
 
-# rdft:approval rdft:Approved - count: 287
+# rdft:approval rdft:Approved - count: 291
 approved_query = %BGP{
   triple_patterns: [
     {:test_case, RDFT.approval(), RDF.iri(RDFT.Approved)},
@@ -34,7 +37,7 @@ approved_query = %BGP{
   ]
 }
 
-# rdft:approval rdft:Proposed - count: 4
+# rdft:approval rdft:Proposed - count: 8
 proposed_query = %BGP{
   triple_patterns: [
     {:test_case, RDFT.approval(), RDF.iri(RDFT.Proposed)},
@@ -43,7 +46,7 @@ proposed_query = %BGP{
   ]
 }
 
-Benchee.run(%{
+Bench.run("query/bgp/execute", %{
   "APPROVED from BGP.Simple" => fn -> BGP.Simple.execute(approved_query, test_graph) end,
   "PROPOSED from BGP.Simple" => fn -> BGP.Simple.execute(proposed_query, test_graph) end,
   "APPROVED from BGP.Stream (consumed)" => fn ->

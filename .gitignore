@@ -23,6 +23,12 @@ erl_crash.dump
 /priv/plts/*.plt
 /priv/plts/*.plt.hash
 
+# Ad-hoc benchmarks
+/bench/local/
+
+# Benchmark results
+/bench/results
+
 /src/*_lexer.erl
 /src/*_parser.erl
 

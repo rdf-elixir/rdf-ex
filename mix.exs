@@ -98,6 +98,7 @@ defmodule RDF.Mixfile do
   defp aliases do
     [
       earl_reports: &earl_reports/1,
+      bench: &bench/1,
       check: [
         "clean",
         "deps.unlock --check-unused",
@@ -111,6 +112,12 @@ defmodule RDF.Mixfile do
         "docs --warnings-as-errors"
       ]
     ]
+  end
+
+  defp bench(args) do
+    Mix.Task.run("app.start")
+    Code.require_file("bench/support/cli.ex")
+    RDF.Bench.CLI.main(args)
   end
 
   defp earl_reports(_) do
