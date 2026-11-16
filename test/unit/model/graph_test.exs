@@ -523,6 +523,12 @@ defmodule RDF.GraphTest do
       assert graph.prefixes == PrefixMap.new(ex: EX)
     end
 
+    test "preserves the prefixes when the other graph has no prefixes" do
+      assert Graph.new({EX.S1, EX.p(), EX.O}, prefixes: %{ex: EX})
+             |> Graph.add(Graph.new({EX.S2, EX.p(), EX.O})) ==
+               Graph.new([{EX.S1, EX.p(), EX.O}, {EX.S2, EX.p(), EX.O}], prefixes: %{ex: EX})
+    end
+
     test "preserves the base_iri" do
       graph =
         Graph.new()
@@ -791,6 +797,12 @@ defmodule RDF.GraphTest do
       assert graph.prefixes == PrefixMap.new(ex: EX)
     end
 
+    test "preserves the prefixes when the other graph has no prefixes" do
+      assert Graph.new({EX.S1, EX.p(), EX.O}, prefixes: %{ex: EX})
+             |> Graph.put(Graph.new({EX.S2, EX.p(), EX.O})) ==
+               Graph.new([{EX.S1, EX.p(), EX.O}, {EX.S2, EX.p(), EX.O}], prefixes: %{ex: EX})
+    end
+
     test "preserves the name, base_iri and prefixes" do
       graph =
         Graph.new(name: EX.GraphName, prefixes: %{ex: EX}, base_iri: EX.base())
@@ -1002,6 +1014,12 @@ defmodule RDF.GraphTest do
         |> Graph.put_properties(Graph.new(prefixes: %{ex: XSD}))
 
       assert graph.prefixes == PrefixMap.new(ex: EX)
+    end
+
+    test "preserves the prefixes when the other graph has no prefixes" do
+      assert Graph.new({EX.S1, EX.p(), EX.O}, prefixes: %{ex: EX})
+             |> Graph.put_properties(Graph.new({EX.S2, EX.p(), EX.O})) ==
+               Graph.new([{EX.S1, EX.p(), EX.O}, {EX.S2, EX.p(), EX.O}], prefixes: %{ex: EX})
     end
 
     test "preserves the name, base_iri and prefixes" do
@@ -1963,6 +1981,40 @@ defmodule RDF.GraphTest do
         Graph.new(prefixes: %{ex: EX}) |> Graph.add_prefixes([ex: XSD], fn _, ns, _ -> ns end)
 
       assert graph.prefixes == PrefixMap.new(ex: EX)
+    end
+
+    test "when prefixes have conflicting mappings and the conflict resolver function does not resolve them" do
+      assert_raise RuntimeError, "conflicting prefix mappings: :ex", fn ->
+        Graph.new(prefixes: %{ex: EX})
+        |> Graph.add_prefixes([ex: XSD, rdfs: RDFS], fn _, _, _ -> nil end)
+      end
+    end
+
+    test "when prefixes have the same mappings, the conflict resolver function is not called" do
+      assert Graph.new(prefixes: %{ex: EX})
+             |> Graph.add_prefixes([ex: EX, rdfs: RDFS], fn _, _, _ -> nil end) ==
+               Graph.new(prefixes: %{ex: EX, rdfs: RDFS})
+    end
+
+    test "when prefixes have conflicting mappings and :ignore is given as the conflict resolver" do
+      assert Graph.new(prefixes: %{ex: EX})
+             |> Graph.add_prefixes([ex: XSD, rdfs: RDFS], :ignore) ==
+               Graph.new(prefixes: %{ex: EX, rdfs: RDFS})
+    end
+
+    test "when prefixes have conflicting mappings and :overwrite is given as the conflict resolver" do
+      assert Graph.new(prefixes: %{ex: EX})
+             |> Graph.add_prefixes([ex: XSD, rdfs: RDFS], :overwrite) ==
+               Graph.new(prefixes: %{ex: XSD, rdfs: RDFS})
+    end
+
+    test "when the prefixes to be added are empty" do
+      graph = Graph.new({EX.S, EX.p(), EX.O}, prefixes: %{ex: EX})
+
+      for empty_prefixes <- [PrefixMap.new(), %{}, []],
+          conflict_resolver <- [nil, :ignore, :overwrite, fn _, _, _ -> nil end] do
+        assert Graph.add_prefixes(graph, empty_prefixes, conflict_resolver) == graph
+      end
     end
   end
 

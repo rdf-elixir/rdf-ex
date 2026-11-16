@@ -1555,6 +1555,9 @@ defmodule RDF.Graph do
 
   def add_prefixes(%__MODULE__{} = graph, nil, _), do: graph
 
+  def add_prefixes(%__MODULE__{} = graph, %PrefixMap{map: map}, _) when map_size(map) == 0,
+    do: graph
+
   def add_prefixes(%__MODULE__{} = graph, additions, nil) do
     add_prefixes(graph, additions, :overwrite)
   end

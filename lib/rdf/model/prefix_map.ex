@@ -185,18 +185,9 @@ defmodule RDF.PrefixMap do
 
   def merge(%__MODULE__{map: map1}, %__MODULE__{map: map2}, conflict_resolver)
       when is_function(conflict_resolver) do
-    conflict_resolution = fn prefix, namespace1, namespace2 ->
-      case conflict_resolver.(prefix, namespace1, namespace2) do
-        nil -> :conflict
-        result -> IRI.new(result)
-      end
-    end
-
-    resolved_merge = Map.merge(map1, map2, conflict_resolution)
-
-    case resolved_merge_rest_conflicts(resolved_merge) do
-      [] -> {:ok, %__MODULE__{map: resolved_merge}}
-      conflicts -> {:error, conflicts}
+    case resolved_merge(map1, map2, conflict_resolver) do
+      {resolved_merge, []} -> {:ok, %__MODULE__{map: resolved_merge}}
+      {_, conflicts} -> {:error, conflicts}
     end
   end
 
@@ -207,16 +198,39 @@ defmodule RDF.PrefixMap do
 
   def merge(prefix_map1, prefix_map2, nil), do: merge(prefix_map1, prefix_map2)
 
-  defp resolved_merge_rest_conflicts(map) do
-    Enum.reduce(map, [], fn
-      {prefix, :conflict}, conflicts -> [prefix | conflicts]
-      _, conflicts -> conflicts
+  defp resolved_merge(map1, map2, conflict_resolver) when map_size(map1) < map_size(map2) do
+    merge_into(map2, map1, fn prefix, namespace2, namespace1 ->
+      conflict_resolver.(prefix, namespace1, namespace2)
     end)
   end
 
-  defp merge_conflicts(map1, map2) do
-    Enum.reduce(map1, [], fn {prefix, namespace}, conflicts ->
-      if conflicts?(map2, prefix, namespace) do
+  defp resolved_merge(map1, map2, conflict_resolver),
+    do: merge_into(map1, map2, conflict_resolver)
+
+  defp merge_into(map, smaller_map, conflict_resolver) do
+    Enum.reduce(smaller_map, {map, []}, fn {prefix, namespace}, {merged, conflicts} ->
+      case merged do
+        %{^prefix => ^namespace} ->
+          {merged, conflicts}
+
+        %{^prefix => existing_namespace} ->
+          case conflict_resolver.(prefix, existing_namespace, namespace) do
+            nil -> {merged, [prefix | conflicts]}
+            resolved -> {%{merged | prefix => IRI.new(resolved)}, conflicts}
+          end
+
+        _ ->
+          {Map.put(merged, prefix, namespace), conflicts}
+      end
+    end)
+  end
+
+  defp merge_conflicts(map1, map2) when map_size(map1) > map_size(map2),
+    do: merge_conflicts(map2, map1)
+
+  defp merge_conflicts(smaller_map, map) do
+    Enum.reduce(smaller_map, [], fn {prefix, namespace}, conflicts ->
+      if conflicts?(map, prefix, namespace) do
         [prefix | conflicts]
       else
         conflicts

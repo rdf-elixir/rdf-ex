@@ -34,6 +34,12 @@ defmodule RDF.PrefixMapTest do
     }
   }
 
+  # large enough to be no longer a small map, which has another internal
+  # representation and iteration order
+  @large_example %PrefixMap{
+    map: Map.new(1..100, &{:"p#{&1}", RDF.iri("http://example.com/ns#{&1}/")})
+  }
+
   test "new/0" do
     assert PrefixMap.new() == %PrefixMap{}
   end
@@ -182,6 +188,28 @@ defmodule RDF.PrefixMapTest do
       assert PrefixMap.merge(prefix_map, prefix_map) == {:ok, prefix_map}
     end
 
+    test "when one of the prefix maps is empty" do
+      assert PrefixMap.merge(@example2, PrefixMap.new()) == {:ok, @example2}
+      assert PrefixMap.merge(PrefixMap.new(), @example2) == {:ok, @example2}
+    end
+
+    test "when the prefix maps are of different size" do
+      other_prefix_map = PrefixMap.new(p50: "http://example.com/ns50/", ex1: @ex_ns1)
+      merged = PrefixMap.put(@large_example, :ex1, @ex_ns1)
+
+      assert PrefixMap.merge(@large_example, other_prefix_map) == {:ok, merged}
+      assert PrefixMap.merge(other_prefix_map, @large_example) == {:ok, merged}
+    end
+
+    test "conflicts are found independent of which prefix map is the smaller one" do
+      other_prefix_map = PrefixMap.new(p50: @ex_ns4, ex1: @ex_ns1)
+
+      assert PrefixMap.merge(@large_example, other_prefix_map) == {:error, [:p50]}
+      assert PrefixMap.merge(other_prefix_map, @large_example) == {:error, [:p50]}
+
+      assert PrefixMap.merge(PrefixMap.new(ex3: @ex_ns4), @example3) == {:error, [:ex3]}
+    end
+
     test "when the second argument is not convertible to a prefix map" do
       assert_raise ArgumentError,
                    ~S["not convertible" is not convertible to a RDF.PrefixMap],
@@ -207,18 +235,32 @@ defmodule RDF.PrefixMapTest do
 
       assert PrefixMap.merge(@example3, other_prefix_map, fn _, _, _ -> nil end) ==
                PrefixMap.merge(@example3, other_prefix_map)
+
+      assert PrefixMap.merge(@example3, @example3, fn _, _, _ -> nil end) ==
+               PrefixMap.merge(@example3, @example3)
     end
 
     test "with a function just partially resolving handling conflicts" do
-      assert PrefixMap.merge(@example3, @example3, fn prefix, ns1, _ ->
+      other_prefix_map = PrefixMap.new(ex1: @ex_ns4, ex2: @ex_ns4, ex3: @ex_ns4)
+
+      assert PrefixMap.merge(@example3, other_prefix_map, fn prefix, ns1, _ ->
                if prefix == :ex2, do: ns1
              end) ==
                {:error, [:ex3, :ex1]}
     end
 
     test "when the function returns a non-IRI value which is convertible" do
-      assert PrefixMap.merge(@example1, @example1, fn _, _, _ -> "http://example.com/" end) ==
+      assert PrefixMap.merge(@example1, [ex1: @ex_ns2], fn _, _, _ -> "http://example.com/" end) ==
                {:ok, PrefixMap.new(ex1: "http://example.com/")}
+    end
+
+    test "the function is not called for prefixes mapped to the same namespace" do
+      other_prefix_map = PrefixMap.new(ex1: @ex_ns1, ex4: @ex_ns4)
+      merged = PrefixMap.put(@example3, :ex4, @ex_ns4)
+      conflict_resolver = fn _, _, _ -> flunk("conflict resolver called without a conflict") end
+
+      assert PrefixMap.merge(@example3, other_prefix_map, conflict_resolver) == {:ok, merged}
+      assert PrefixMap.merge(other_prefix_map, @example3, conflict_resolver) == {:ok, merged}
     end
 
     test "with :ignore as the conflict resolver" do
@@ -230,6 +272,61 @@ defmodule RDF.PrefixMapTest do
                @example3
                |> PrefixMap.delete(:ex3)
                |> PrefixMap.add(:ex3, @ex_ns4)
+    end
+
+    test "when one of the prefix maps is empty" do
+      for conflict_resolver <- [:ignore, :overwrite, fn _, _, _ -> nil end] do
+        assert PrefixMap.merge(@example2, PrefixMap.new(), conflict_resolver) == {:ok, @example2}
+        assert PrefixMap.merge(PrefixMap.new(), @example2, conflict_resolver) == {:ok, @example2}
+      end
+    end
+
+    test "with :ignore as the conflict resolver, when the prefix maps are of different size" do
+      other_prefix_map = PrefixMap.new(p50: @ex_ns4, ex1: @ex_ns1)
+
+      assert PrefixMap.merge(@large_example, other_prefix_map, :ignore) ==
+               {:ok, PrefixMap.put(@large_example, :ex1, @ex_ns1)}
+
+      assert PrefixMap.merge(other_prefix_map, @large_example, :ignore) ==
+               {:ok,
+                @large_example |> PrefixMap.put(:ex1, @ex_ns1) |> PrefixMap.put(:p50, @ex_ns4)}
+    end
+
+    test "with :overwrite as the conflict resolver, when the prefix maps are of different size" do
+      other_prefix_map = PrefixMap.new(p50: @ex_ns4, ex1: @ex_ns1)
+
+      assert PrefixMap.merge(@large_example, other_prefix_map, :overwrite) ==
+               {:ok,
+                @large_example |> PrefixMap.put(:ex1, @ex_ns1) |> PrefixMap.put(:p50, @ex_ns4)}
+
+      assert PrefixMap.merge(other_prefix_map, @large_example, :overwrite) ==
+               {:ok, PrefixMap.put(@large_example, :ex1, @ex_ns1)}
+    end
+
+    test "unresolved conflicts are found independent of which prefix map is the smaller one" do
+      other_prefix_map = PrefixMap.new(p50: @ex_ns4, ex1: @ex_ns1)
+      unresolving = fn _, _, _ -> nil end
+
+      assert PrefixMap.merge(@large_example, other_prefix_map, unresolving) == {:error, [:p50]}
+      assert PrefixMap.merge(other_prefix_map, @large_example, unresolving) == {:error, [:p50]}
+
+      assert PrefixMap.merge(PrefixMap.new(ex3: @ex_ns4), @example3, unresolving) ==
+               {:error, [:ex3]}
+    end
+
+    test "with a function just partially resolving conflicts, when the prefix maps are of different size" do
+      other_prefix_map = PrefixMap.new(p1: @ex_ns4, p50: @ex_ns4, p100: @ex_ns4, ex1: @ex_ns1)
+      partially_resolving = fn prefix, ns1, _ -> if prefix == :p50, do: ns1 end
+
+      assert {:error, conflicts} =
+               PrefixMap.merge(@large_example, other_prefix_map, partially_resolving)
+
+      assert_order_independent conflicts == [:p1, :p100]
+
+      assert {:error, conflicts} =
+               PrefixMap.merge(other_prefix_map, @large_example, partially_resolving)
+
+      assert_order_independent conflicts == [:p1, :p100]
     end
   end
 
@@ -256,7 +353,9 @@ defmodule RDF.PrefixMapTest do
 
     test "when not all conflicts can be resolved" do
       assert_raise RuntimeError, "conflicting prefix mappings: :ex1", fn ->
-        PrefixMap.merge!(@example2, @example2, fn prefix, ns1, _ -> if prefix == :ex2, do: ns1 end)
+        PrefixMap.merge!(@example2, [ex1: @ex_ns3, ex2: @ex_ns3], fn prefix, ns1, _ ->
+          if prefix == :ex2, do: ns1
+        end)
       end
     end
   end

@@ -35,6 +35,13 @@ Elixir versions < 1.16 are no longer supported.
   were all removed by the `properties` limitation, which broke `RDF.Graph.equal?/2`
   and made the Turtle/TriG encoder raise a `RDF.Graph.EmptyDescriptionError`
 - `RDF.Data.filter/2` and `RDF.Data.reject/2` lost the prefixes of the graphs of a dataset
+- merging the prefixes of a graph into another one with `RDF.Graph.add/3`, `RDF.Graph.put/3`
+  or `RDF.Graph.put_properties/3` took time proportional to the number of all prefixes of
+  the result, also when the added graph had no prefixes, which made folds of these functions
+  over many graphs quadratic in the number of prefixes; the same applied to
+  `RDF.Dataset.prefixes/1` and to folds of `RDF.PrefixMap.merge/2` and `RDF.PrefixMap.merge/3`
+- `RDF.PrefixMap.merge/3` and `RDF.Graph.add_prefixes/3` called the conflict resolver
+  function also for prefixes mapped to the same namespace in both prefix maps
 - error messages of `RDF.Namespace`, `RDF.Vocabulary.Namespace` and `RDF.PropertyMap`
   showed module names with their internal `Elixir.` prefix
 - various typespecs
