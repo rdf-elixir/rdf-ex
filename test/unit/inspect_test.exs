@@ -191,6 +191,75 @@ defmodule RDF.InspectTest do
     end
   end
 
+  describe "RDF.List" do
+    test "it shows the list as a Turtle collection" do
+      list = RDF.List.from([1, 2, 3], head: ~B<foo>)
+
+      assert inspect(list, custom_options: [no_metadata: true]) ==
+               """
+               %RDF.List{head: ~B<foo>, graph: #RDF.Graph<name: nil
+                 (1 2 3)
+                     a rdf:List .
+               >}
+               """
+               |> String.trim_trailing()
+    end
+
+    test "the elements following a list in a container are not affected" do
+      list = RDF.List.from([1, 2, 3], head: ~B<foo>)
+
+      list_inspection =
+        """
+        %RDF.List{head: ~B<foo>, graph: #RDF.Graph<name: nil
+          (1 2 3)
+              a rdf:List .
+        >}
+        """
+        |> String.trim_trailing()
+
+      graph_inspection =
+        """
+        #RDF.Graph<name: nil
+          [
+              rdf:first 1 ;
+              rdf:rest (2 3)
+          ] .
+        >
+        """
+        |> String.trim_trailing()
+
+      opts = [custom_options: [no_metadata: true]]
+
+      assert inspect([list, list.graph], opts) == "[#{list_inspection}, #{graph_inspection}]"
+      assert inspect({list, list.graph}, opts) == "{#{list_inspection}, #{graph_inspection}}"
+
+      assert inspect([a: list, b: list.graph], opts) ==
+               "[a: #{list_inspection}, b: #{graph_inspection}]"
+
+      assert inspect(%{a: list, b: list.graph},
+               custom_options: [no_metadata: true, sort_maps: true]
+             ) ==
+               "%{a: #{list_inspection}, b: #{graph_inspection}}"
+
+      assert inspect([list, list], opts) == "[#{list_inspection}, #{list_inspection}]"
+    end
+
+    test "the graph of the list is shown without the added rdf:type statement" do
+      list = RDF.List.from([1, 2, 3], head: ~B<foo>)
+
+      assert inspect(list.graph, custom_options: [no_metadata: true]) ==
+               """
+               #RDF.Graph<name: nil
+                 [
+                     rdf:first 1 ;
+                     rdf:rest (2 3)
+                 ] .
+               >
+               """
+               |> String.trim_trailing()
+    end
+  end
+
   test "RDF.IRI" do
     %{
       ~I<http://example.com/> => "~I<http://example.com/>"

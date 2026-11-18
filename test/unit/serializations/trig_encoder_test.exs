@@ -11,6 +11,8 @@ defmodule RDF.TriG.EncoderTest do
 
   import RDF.Sigils
   import RDF.Namespace.IRI
+  import RDF.Test.Assertions
+  import RDF.Test.Case, only: [assert_lossless_encoding: 4]
 
   use RDF.Vocabulary.Namespace
 
@@ -22,11 +24,15 @@ defmodule RDF.TriG.EncoderTest do
     end
 
     test "an empty named graph" do
-      assert TriG.Encoder.encode!(Graph.new(name: EX.Graph) |> Dataset.new(), prefixes: %{}) ==
+      dataset = Graph.new(name: EX.Graph) |> Dataset.new()
+
+      assert (encoded = TriG.Encoder.encode!(dataset, prefixes: %{})) ==
                """
                GRAPH <http://example.org/#Graph> {
                }
                """
+
+      assert Dataset.equal?(TriG.read_string!(encoded), dataset)
     end
 
     test "default graph only" do
@@ -362,26 +368,23 @@ defmodule RDF.TriG.EncoderTest do
                }
                """
 
-      assert TriG.Encoder.encode!(
-               Dataset.new([
-                 {~B<foo>, EX.p(), ~B<bar>, EX.Graph},
-                 {~B<bar>, EX.p(), ~B<baz>},
-                 {~B<baz>, EX.p(), ~B<foo>, EX.Graph}
-               ]),
-               prefixes: %{}
-             ) ==
-               """
-               _:bar
-                   <http://example.org/#p> _:baz .
+      # the cycle is already interrupted at _:bar and _:baz, which occur in both graphs
+      Dataset.new([
+        {~B<foo>, EX.p(), ~B<bar>, EX.Graph},
+        {~B<bar>, EX.p(), ~B<baz>},
+        {~B<baz>, EX.p(), ~B<foo>, EX.Graph}
+      ])
+      |> assert_lossless_encoding("""
+      _:bar
+          <http://example.org/#p> _:baz .
 
-               GRAPH <http://example.org/#Graph> {
-                   _:baz
-                       <http://example.org/#p> _:foo .
-
-                   _:foo
-                       <http://example.org/#p> _:bar .
-               }
-               """
+      GRAPH <http://example.org/#Graph> {
+          _:baz
+              <http://example.org/#p> [
+                  <http://example.org/#p> _:bar
+              ] .
+      }
+      """)
 
       assert TriG.Encoder.encode!(
                Dataset.new([
@@ -404,6 +407,132 @@ defmodule RDF.TriG.EncoderTest do
                    ] .
                }
                """
+    end
+
+    test "blank nodes occurring in multiple graphs" do
+      # referenced once, but described in another graph
+      Dataset.new([
+        {EX.S, EX.p(), ~B<b>},
+        {~B<b>, EX.q(), EX.O, EX.Graph}
+      ])
+      |> assert_lossless_encoding("""
+      <http://example.org/#S>
+          <http://example.org/#p> _:b .
+
+      GRAPH <http://example.org/#Graph> {
+          _:b
+              <http://example.org/#q> <http://example.org/#O> .
+      }
+      """)
+
+      Dataset.new([
+        {EX.S, EX.p(), ~B<b>, EX.Graph1},
+        {~B<b>, EX.q(), EX.O, EX.Graph2}
+      ])
+      |> assert_lossless_encoding("""
+      GRAPH <http://example.org/#Graph1> {
+          <http://example.org/#S>
+              <http://example.org/#p> _:b .
+      }
+
+      GRAPH <http://example.org/#Graph2> {
+          _:b
+              <http://example.org/#q> <http://example.org/#O> .
+      }
+      """)
+
+      # referenced once and described in both graphs
+      Dataset.new([
+        {EX.S, EX.p(), ~B<b>},
+        {~B<b>, EX.q(), EX.O1},
+        {~B<b>, EX.q(), EX.O2, EX.Graph}
+      ])
+      |> assert_lossless_encoding("""
+      <http://example.org/#S>
+          <http://example.org/#p> _:b .
+
+      _:b
+          <http://example.org/#q> <http://example.org/#O1> .
+
+      GRAPH <http://example.org/#Graph> {
+          _:b
+              <http://example.org/#q> <http://example.org/#O2> .
+      }
+      """)
+
+      # unreferenced and described in both graphs
+      Dataset.new([
+        {~B<b>, EX.q(), EX.O1},
+        {~B<b>, EX.q(), EX.O2, EX.Graph}
+      ])
+      |> assert_lossless_encoding("""
+      _:b
+          <http://example.org/#q> <http://example.org/#O1> .
+
+      GRAPH <http://example.org/#Graph> {
+          _:b
+              <http://example.org/#q> <http://example.org/#O2> .
+      }
+      """)
+
+      # referenced multiple times
+      Dataset.new([
+        {EX.S, EX.p(), ~B<b>},
+        {EX.S, EX.q(), ~B<b>},
+        {~B<b>, EX.q(), EX.O, EX.Graph}
+      ])
+      |> assert_lossless_encoding("""
+      <http://example.org/#S>
+          <http://example.org/#p> _:b ;
+          <http://example.org/#q> _:b .
+
+      GRAPH <http://example.org/#Graph> {
+          _:b
+              <http://example.org/#q> <http://example.org/#O> .
+      }
+      """)
+    end
+
+    test "blank nodes as graph names" do
+      # which is also referenced in its graph
+      Dataset.new([{EX.S, EX.p(), ~B<g>, ~B<g>}])
+      |> assert_lossless_encoding("""
+      GRAPH _:g {
+          <http://example.org/#S>
+              <http://example.org/#p> _:g .
+      }
+      """)
+
+      # which is also described in another graph
+      Dataset.new([
+        {~B<g>, EX.q(), EX.O},
+        {EX.S, EX.p(), EX.O, ~B<g>}
+      ])
+      |> assert_lossless_encoding("""
+      _:g
+          <http://example.org/#q> <http://example.org/#O> .
+
+      GRAPH _:g {
+          <http://example.org/#S>
+              <http://example.org/#p> <http://example.org/#O> .
+      }
+      """)
+    end
+
+    test "rdf:nil as graph name" do
+      # is not rendered as an empty list, which is not allowed there
+      Dataset.new([{EX.S, EX.p(), RDF.nil(), RDF.nil()}])
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        GRAPH rdf:nil {
+            <http://example.org/#S>
+                <http://example.org/#p> () .
+        }
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
     end
 
     test "deeply embedded blank node descriptions" do
@@ -801,6 +930,290 @@ defmodule RDF.TriG.EncoderTest do
         ]
       )
     end
+
+    test "a list without other statements about its head" do
+      dataset =
+        Dataset.new([
+          {~B<l1>, RDF.first(), 1, EX.Graph},
+          {~B<l1>, RDF.rest(), ~B<l2>, EX.Graph},
+          {~B<l2>, RDF.first(), 2, EX.Graph},
+          {~B<l2>, RDF.rest(), RDF.nil(), EX.Graph}
+        ])
+
+      assert_lossless_encoding(
+        dataset,
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        GRAPH <http://example.org/#Graph> {
+            [
+                rdf:first 1 ;
+                rdf:rest (2)
+            ] .
+        }
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+
+      assert (encoded =
+                TriG.Encoder.encode!(dataset,
+                  typed_standalone_lists: true,
+                  prefixes: %{rdf: NS.RDF}
+                )) ==
+               """
+               @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+               GRAPH <http://example.org/#Graph> {
+                   (1 2)
+                       a rdf:List .
+               }
+               """
+
+      assert_rdf_isomorphic TriG.read_string!(encoded),
+                            Dataset.add(dataset, {~B<l1>, RDF.type(), RDF.List, EX.Graph})
+    end
+
+    test "a list which is referenced from another graph" do
+      Dataset.new([
+        {EX.S, EX.p(), ~B<l1>},
+        {~B<l1>, RDF.first(), 1, EX.Graph},
+        {~B<l1>, RDF.rest(), ~B<l2>, EX.Graph},
+        {~B<l2>, RDF.first(), 2, EX.Graph},
+        {~B<l2>, RDF.rest(), RDF.nil(), EX.Graph}
+      ])
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        <http://example.org/#S>
+            <http://example.org/#p> _:l1 .
+
+        GRAPH <http://example.org/#Graph> {
+            _:l1
+                rdf:first 1 ;
+                rdf:rest (2) .
+        }
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+    end
+
+    test "a list which is spread over multiple graphs" do
+      Dataset.new([
+        {EX.S, EX.p(), ~B<l1>},
+        {~B<l1>, RDF.first(), 1},
+        {~B<l1>, RDF.rest(), ~B<l2>},
+        {~B<l2>, RDF.first(), 2, EX.Graph},
+        {~B<l2>, RDF.rest(), RDF.nil(), EX.Graph}
+      ])
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        <http://example.org/#S>
+            <http://example.org/#p> [
+                rdf:first 1 ;
+                rdf:rest _:l2
+            ] .
+
+        GRAPH <http://example.org/#Graph> {
+            _:l2
+                rdf:first 2 ;
+                rdf:rest () .
+        }
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+    end
+
+    test "a list with a node which is also described in another graph" do
+      Dataset.new([
+        {EX.S, EX.p(), ~B<l1>},
+        {~B<l1>, RDF.first(), 1},
+        {~B<l1>, RDF.rest(), RDF.nil()},
+        {~B<l1>, EX.q(), EX.O, EX.Graph}
+      ])
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        <http://example.org/#S>
+            <http://example.org/#p> _:l1 .
+
+        _:l1
+            rdf:first 1 ;
+            rdf:rest () .
+
+        GRAPH <http://example.org/#Graph> {
+            _:l1
+                <http://example.org/#q> <http://example.org/#O> .
+        }
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+    end
+
+    test "a cyclic list with a node which is labeled without being referenced multiple times" do
+      # since it occurs in another graph too
+      Dataset.new([
+        {~B<l1>, EX.p(), EX.O},
+        {~B<l1>, RDF.first(), 1, EX.Graph},
+        {~B<l1>, RDF.rest(), ~B<l2>, EX.Graph},
+        {~B<l2>, RDF.first(), 2, EX.Graph},
+        {~B<l2>, RDF.rest(), ~B<l1>, EX.Graph}
+      ])
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        _:l1
+            <http://example.org/#p> <http://example.org/#O> .
+
+        GRAPH <http://example.org/#Graph> {
+            _:l1
+                rdf:first 1 ;
+                rdf:rest [
+                    rdf:first 2 ;
+                    rdf:rest _:l1
+                ] .
+        }
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+
+      # since it is used as a graph name
+      Dataset.new([
+        {EX.S, EX.p(), EX.O, ~B<l1>},
+        {~B<l1>, RDF.first(), 1, EX.Graph},
+        {~B<l1>, RDF.rest(), ~B<l2>, EX.Graph},
+        {~B<l2>, RDF.first(), 2, EX.Graph},
+        {~B<l2>, RDF.rest(), ~B<l1>, EX.Graph}
+      ])
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        GRAPH <http://example.org/#Graph> {
+            _:l1
+                rdf:first 1 ;
+                rdf:rest [
+                    rdf:first 2 ;
+                    rdf:rest _:l1
+                ] .
+        }
+
+        GRAPH _:l1 {
+            <http://example.org/#S>
+                <http://example.org/#p> <http://example.org/#O> .
+        }
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+    end
+
+    test "a list with other statements about its nodes" do
+      # about the head, independently of the order in which the descriptions are visited
+      for head <- [~B<a>, ~B<z>] do
+        Dataset.new([
+          {EX.S, EX.p(), head, EX.Graph},
+          {head, RDF.first(), 1, EX.Graph},
+          {head, RDF.rest(), RDF.nil(), EX.Graph},
+          {head, EX.extra(), "x", EX.Graph}
+        ])
+        |> assert_lossless_encoding(
+          """
+          @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+          GRAPH <http://example.org/#Graph> {
+              <http://example.org/#S>
+                  <http://example.org/#p> [
+                      <http://example.org/#extra> "x" ;
+                      rdf:first 1 ;
+                      rdf:rest ()
+                  ] .
+          }
+          """,
+          prefixes: %{rdf: NS.RDF}
+        )
+      end
+
+      # ... which changes with the size of the graph
+      for count <- [30, 31] do
+        dataset =
+          Dataset.new(
+            [
+              {EX.S, EX.p(), ~B<l1>, EX.Graph},
+              {~B<l1>, RDF.first(), 1, EX.Graph},
+              {~B<l1>, RDF.rest(), RDF.nil(), EX.Graph},
+              {~B<l1>, EX.extra(), "x", EX.Graph}
+            ] ++
+              for i <- 1..count do
+                {RDF.iri(EX.__base_iri__() <> "s#{i}"), EX.p(), EX.O, EX.Graph}
+              end
+          )
+
+        encoded = TriG.Encoder.encode!(dataset, prefixes: %{rdf: NS.RDF})
+
+        assert String.contains?(encoded, """
+                   <http://example.org/#S>
+                       <http://example.org/#p> [
+                           <http://example.org/#extra> "x" ;
+                           rdf:first 1 ;
+                           rdf:rest ()
+                       ] .
+               """)
+
+        assert_rdf_isomorphic TriG.read_string!(encoded), dataset
+      end
+
+      # about an inner node
+      list = [
+        {~B<l1>, RDF.first(), 1, EX.Graph},
+        {~B<l1>, RDF.rest(), ~B<l2>, EX.Graph},
+        {~B<l2>, RDF.first(), 2, EX.Graph},
+        {~B<l2>, RDF.rest(), RDF.nil(), EX.Graph},
+        {~B<l2>, EX.extra(), "x", EX.Graph}
+      ]
+
+      Dataset.new([{EX.S, EX.p(), ~B<l1>, EX.Graph} | list])
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        GRAPH <http://example.org/#Graph> {
+            <http://example.org/#S>
+                <http://example.org/#p> [
+                    rdf:first 1 ;
+                    rdf:rest [
+                        <http://example.org/#extra> "x" ;
+                        rdf:first 2 ;
+                        rdf:rest ()
+                    ]
+                ] .
+        }
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+
+      Dataset.new(list)
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        GRAPH <http://example.org/#Graph> {
+            [
+                rdf:first 1 ;
+                rdf:rest [
+                    <http://example.org/#extra> "x" ;
+                    rdf:first 2 ;
+                    rdf:rest ()
+                ]
+            ] .
+        }
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+    end
   end
 
   test ":line_prefix option" do
@@ -871,6 +1284,9 @@ defmodule RDF.TriG.EncoderTest do
                        }
              """
   end
+
+  defp assert_lossless_encoding(dataset, expected, opts \\ [prefixes: %{}]),
+    do: assert_lossless_encoding(dataset, TriG, expected, opts)
 
   defp assert_serialization(dataset, opts) do
     prefixes = Keyword.get(opts, :prefixes, %{})

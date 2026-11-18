@@ -11,6 +11,8 @@ defmodule RDF.Turtle.EncoderTest do
 
   import RDF.Sigils
   import RDF.Namespace.IRI
+  import RDF.Test.Assertions
+  import RDF.Test.Case, only: [assert_lossless_encoding: 4]
 
   use RDF.Vocabulary.Namespace
 
@@ -338,25 +340,60 @@ defmodule RDF.Turtle.EncoderTest do
                    <http://example.org/#p> _:bar .
                """
 
-      assert Turtle.Encoder.encode!(
-               Graph.new([
-                 {~B<foo>, EX.p1(), ~B<bar>},
-                 {~B<bar>, EX.p2(), ~B<baz>},
-                 {~B<baz>, EX.p3(), ~B<bar>}
-               ]),
-               prefixes: %{}
-             ) ==
-               """
-               _:bar
-                   <http://example.org/#p2> _:baz .
+      Graph.new([
+        {~B<foo>, EX.p1(), ~B<bar>},
+        {~B<bar>, EX.p2(), ~B<baz>},
+        {~B<baz>, EX.p3(), ~B<bar>}
+      ])
+      |> assert_lossless_encoding("""
+      _:bar
+          <http://example.org/#p2> [
+              <http://example.org/#p3> _:bar
+          ] .
 
-               _:baz
-                   <http://example.org/#p3> _:bar .
+      [
+          <http://example.org/#p1> _:bar
+      ] .
+      """)
+    end
 
-               [
-                   <http://example.org/#p1> _:bar
-               ] .
-               """
+    test "blank node cycles are encoded independently of the blank node labels" do
+      for tail <- [~B<at>, ~B<zt>] do
+        Graph.new([
+          {~B<c1>, EX.p(), ~B<c2>},
+          {~B<c2>, EX.p(), ~B<c1>},
+          {~B<c1>, EX.q(), tail},
+          {tail, EX.q(), EX.O}
+        ])
+        |> assert_lossless_encoding("""
+        _:c1
+            <http://example.org/#p> _:c2 ;
+            <http://example.org/#q> [
+                <http://example.org/#q> <http://example.org/#O>
+            ] .
+
+        _:c2
+            <http://example.org/#p> _:c1 .
+        """)
+      end
+
+      for {bnode1, bnode2} <- [{~B<b>, ~B<c>}, {~B<y>, ~B<c>}, {~B<b>, ~B<0>}] do
+        Graph.new([
+          {~B<a>, EX.p(), bnode1},
+          {bnode1, EX.p(), ~B<a>},
+          {~B<a>, EX.q(), bnode2},
+          {bnode2, EX.q(), ~B<a>}
+        ])
+        |> assert_lossless_encoding("""
+        _:a
+            <http://example.org/#p> [
+                <http://example.org/#p> _:a
+            ] ;
+            <http://example.org/#q> [
+                <http://example.org/#q> _:a
+            ] .
+        """)
+      end
     end
 
     test "deeply embedded blank node descriptions" do
@@ -971,6 +1008,30 @@ defmodule RDF.Turtle.EncoderTest do
       )
     end
 
+    test "rdf:nil is not rendered as an empty list where a list is not allowed" do
+      Graph.new({EX.S, RDF.nil(), EX.O})
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        <http://example.org/#S>
+            rdf:nil <http://example.org/#O> .
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+
+      Graph.new({EX.S, EX.p(), RDF.literal("foo", datatype: RDF.nil())})
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        <http://example.org/#S>
+            <http://example.org/#p> "foo"^^rdf:nil .
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+    end
+
     test "should generate list as subject" do
       Turtle.read_string!(~s[@prefix ex: <http://example.com/> . (ex:a) ex:b ex:c .])
       |> assert_serialization(
@@ -1071,26 +1132,47 @@ defmodule RDF.Turtle.EncoderTest do
     end
 
     test "list with embedded blank node description" do
-      assert Graph.new(
-               ~B<Foo>
-               |> RDF.first(EX.Foo)
-               |> RDF.rest(~B<Bar>)
-             )
-             |> Graph.add(
-               ~B<Bar>
-               |> RDF.first(EX.Bar)
-               |> RDF.rest(~B<Baz>)
-             )
-             |> Graph.add(
-               ~B<Baz>
-               |> RDF.first(~B<BazEmbedded>)
-               |> RDF.rest(RDF.nil())
-             )
-             |> Graph.add([
-               {EX.Foo, EX.p1(), 42},
-               {~B<BazEmbedded>, EX.p2(), [EX.Foo, EX.Bar]}
-             ])
-             |> Turtle.Encoder.encode!() ==
+      graph =
+        Graph.new(
+          ~B<Foo>
+          |> RDF.first(EX.Foo)
+          |> RDF.rest(~B<Bar>)
+        )
+        |> Graph.add(
+          ~B<Bar>
+          |> RDF.first(EX.Bar)
+          |> RDF.rest(~B<Baz>)
+        )
+        |> Graph.add(
+          ~B<Baz>
+          |> RDF.first(~B<BazEmbedded>)
+          |> RDF.rest(RDF.nil())
+        )
+        |> Graph.add([
+          {EX.Foo, EX.p1(), 42},
+          {~B<BazEmbedded>, EX.p2(), [EX.Foo, EX.Bar]}
+        ])
+
+      assert (encoded = Turtle.Encoder.encode!(graph)) ==
+               """
+               @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+               @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+               @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+               <http://example.org/#Foo>
+                   <http://example.org/#p1> 42 .
+
+               [
+                   rdf:first <http://example.org/#Foo> ;
+                   rdf:rest (<http://example.org/#Bar> [
+                       <http://example.org/#p2> <http://example.org/#Bar>, <http://example.org/#Foo>
+                   ])
+               ] .
+               """
+
+      assert_rdf_isomorphic Turtle.read_string!(encoded), graph
+
+      assert Turtle.Encoder.encode!(graph, typed_standalone_lists: true) ==
                """
                @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
                @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
@@ -1104,6 +1186,299 @@ defmodule RDF.Turtle.EncoderTest do
                ])
                    a rdf:List .
                """
+    end
+
+    test "a list without other statements about its head is rendered as a blank node property list" do
+      # since a Turtle statement can't consist of a list only
+      Graph.new([
+        {~B<l1>, RDF.first(), 1},
+        {~B<l1>, RDF.rest(), ~B<l2>},
+        {~B<l2>, RDF.first(), 2},
+        {~B<l2>, RDF.rest(), RDF.nil()}
+      ])
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        [
+            rdf:first 1 ;
+            rdf:rest (2)
+        ] .
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+    end
+
+    test "a list without other statements about its head with the typed_standalone_lists option" do
+      graph =
+        Graph.new([
+          {~B<l1>, RDF.first(), 1},
+          {~B<l1>, RDF.rest(), ~B<l2>},
+          {~B<l2>, RDF.first(), 2},
+          {~B<l2>, RDF.rest(), RDF.nil()}
+        ])
+
+      assert (encoded =
+                Turtle.Encoder.encode!(graph,
+                  typed_standalone_lists: true,
+                  prefixes: %{rdf: NS.RDF}
+                )) ==
+               """
+               @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+               (1 2)
+                   a rdf:List .
+               """
+
+      # the added statement is the price of rendering the list as a collection
+      assert_rdf_isomorphic Turtle.read_string!(encoded),
+                            Graph.add(graph, {~B<l1>, RDF.type(), RDF.List})
+    end
+
+    test "the typed_standalone_lists option doesn't affect other lists" do
+      [
+        # a list with other statements about its head
+        Graph.new([
+          {~B<l1>, RDF.first(), 1},
+          {~B<l1>, RDF.rest(), RDF.nil()},
+          {~B<l1>, EX.extra(), "x"}
+        ]),
+        # a referenced list
+        Graph.new([
+          {EX.S, EX.p(), ~B<l1>},
+          {~B<l1>, RDF.first(), 1},
+          {~B<l1>, RDF.rest(), RDF.nil()}
+        ]),
+        # an ill-formed list
+        Graph.new([
+          {~B<l1>, RDF.first(), 1},
+          {~B<l1>, RDF.rest(), EX.Foo}
+        ])
+      ]
+      |> Enum.each(fn graph ->
+        assert Turtle.Encoder.encode!(graph, typed_standalone_lists: true) ==
+                 Turtle.Encoder.encode!(graph)
+      end)
+    end
+
+    test "the typed_standalone_lists option has no effect with the single_triple_lines option" do
+      graph =
+        Graph.new([
+          {~B<l1>, RDF.first(), 1},
+          {~B<l1>, RDF.rest(), RDF.nil()}
+        ])
+
+      assert Turtle.Encoder.encode!(graph,
+               typed_standalone_lists: true,
+               single_triple_lines: true,
+               prefixes: %{rdf: NS.RDF}
+             ) ==
+               """
+               @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+               [
+                   rdf:first 1 ;
+                   rdf:rest ()
+               ] .
+               """
+    end
+
+    test "a list with other statements about its head on subject position" do
+      Graph.new([
+        {~B<l1>, RDF.first(), 1},
+        {~B<l1>, RDF.rest(), ~B<l2>},
+        {~B<l1>, EX.extra(), "x"},
+        {~B<l2>, RDF.first(), 2},
+        {~B<l2>, RDF.rest(), RDF.nil()}
+      ])
+      |> assert_lossless_encoding("""
+      (1 2)
+          <http://example.org/#extra> "x" .
+      """)
+    end
+
+    test "a list with other statements about its head on object position" do
+      expected_list =
+        """
+        <http://example.org/#S>
+            <http://example.org/#p> [
+                <http://example.org/#extra> "x" ;
+                rdf:first 1 ;
+                rdf:rest ()
+            ] .
+        """
+
+      list = fn head ->
+        Graph.new([
+          {EX.S, EX.p(), head},
+          {head, RDF.first(), 1},
+          {head, RDF.rest(), RDF.nil()},
+          {head, EX.extra(), "x"}
+        ])
+      end
+
+      # the result must not depend on the order in which the descriptions are visited,
+      # which is determined by the blank node label in small graphs ...
+      for head <- [~B<a>, ~B<z>, ~B<l1>, RDF.bnode()] do
+        encoded = Turtle.Encoder.encode!(list.(head), prefixes: %{rdf: NS.RDF})
+
+        assert encoded == "@prefix rdf: <#{NS.RDF.__base_iri__()}> .\n\n" <> expected_list
+        assert_rdf_isomorphic Turtle.read_string!(encoded), list.(head)
+      end
+
+      # ... and changes with the size of the graph
+      for count <- [30, 31] do
+        graph =
+          Graph.add(
+            list.(~B<l1>),
+            for(i <- 1..count, do: {RDF.iri(EX.__base_iri__() <> "s#{i}"), EX.p(), EX.O})
+          )
+
+        encoded = Turtle.Encoder.encode!(graph, prefixes: %{rdf: NS.RDF})
+
+        assert String.contains?(encoded, expected_list)
+        assert_rdf_isomorphic Turtle.read_string!(encoded), graph
+      end
+    end
+
+    test "a list with other statements about one of its inner nodes" do
+      list =
+        Graph.new([
+          {~B<l1>, RDF.first(), 1},
+          {~B<l1>, RDF.rest(), ~B<l2>},
+          {~B<l2>, RDF.first(), 2},
+          {~B<l2>, RDF.rest(), ~B<l3>},
+          {~B<l2>, EX.extra(), "x"},
+          {~B<l3>, RDF.first(), 3},
+          {~B<l3>, RDF.rest(), RDF.nil()}
+        ])
+
+      list
+      |> Graph.add({EX.S, EX.p(), ~B<l1>})
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        <http://example.org/#S>
+            <http://example.org/#p> [
+                rdf:first 1 ;
+                rdf:rest [
+                    <http://example.org/#extra> "x" ;
+                    rdf:first 2 ;
+                    rdf:rest (3)
+                ]
+            ] .
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+
+      assert_lossless_encoding(
+        list,
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        [
+            rdf:first 1 ;
+            rdf:rest [
+                <http://example.org/#extra> "x" ;
+                rdf:first 2 ;
+                rdf:rest (3)
+            ]
+        ] .
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+    end
+
+    test "the well-formed rest of an ill-formed list" do
+      # independently of the order in which the descriptions are visited
+      for {head, rest} <- [{~B<a1>, ~B<z2>}, {~B<z1>, ~B<a2>}] do
+        Graph.new([
+          {EX.S, EX.p(), head},
+          {head, RDF.first(), 1},
+          {head, RDF.first(), 9},
+          {head, RDF.rest(), rest},
+          {rest, RDF.first(), 2},
+          {rest, RDF.rest(), RDF.nil()}
+        ])
+        |> assert_lossless_encoding(
+          """
+          @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+          <http://example.org/#S>
+              <http://example.org/#p> [
+                  rdf:first 1, 9 ;
+                  rdf:rest (2)
+              ] .
+          """,
+          prefixes: %{rdf: NS.RDF}
+        )
+      end
+    end
+
+    test "lists with cycles" do
+      # a list node which is its own rest
+      Graph.new([
+        {~B<l>, RDF.first(), 1},
+        {~B<l>, RDF.rest(), ~B<l>}
+      ])
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        _:l
+            rdf:first 1 ;
+            rdf:rest _:l .
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+
+      # a cycle of list nodes
+      Graph.new([
+        {~B<l1>, RDF.first(), 1},
+        {~B<l1>, RDF.rest(), ~B<l2>},
+        {~B<l2>, RDF.first(), 2},
+        {~B<l2>, RDF.rest(), ~B<l1>}
+      ])
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        _:l1
+            rdf:first 1 ;
+            rdf:rest _:l2 .
+
+        _:l2
+            rdf:first 2 ;
+            rdf:rest _:l1 .
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
+
+      # a cycle of list nodes, of which one is also referenced from elsewhere
+      Graph.new([
+        {EX.S, EX.p(), ~B<l1>},
+        {~B<l1>, RDF.first(), 1},
+        {~B<l1>, RDF.rest(), ~B<l2>},
+        {~B<l2>, RDF.first(), 2},
+        {~B<l2>, RDF.rest(), ~B<l1>}
+      ])
+      |> assert_lossless_encoding(
+        """
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+
+        <http://example.org/#S>
+            <http://example.org/#p> _:l1 .
+
+        _:l1
+            rdf:first 1 ;
+            rdf:rest [
+                rdf:first 2 ;
+                rdf:rest _:l1
+            ] .
+        """,
+        prefixes: %{rdf: NS.RDF}
+      )
     end
 
     test "when given an invalid list" do
@@ -1384,6 +1759,9 @@ defmodule RDF.Turtle.EncoderTest do
                  <http://dbpedia.org/ontology/wikiPageWikiLink> dbr:Bob_Dylan .
              """
   end
+
+  defp assert_lossless_encoding(graph, expected, opts \\ [prefixes: %{}]),
+    do: assert_lossless_encoding(graph, Turtle, expected, opts)
 
   defp assert_serialization(graph, opts) do
     prefixes = Keyword.get(opts, :prefixes, %{})

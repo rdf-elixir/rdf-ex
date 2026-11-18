@@ -54,6 +54,13 @@ defmodule RDF.TurtleTriG.Encoder do
        no object lists with multiple objects are used and no Turtle list encodings are used.
        This option is in of itself is not very useful. It is set implicitly when defining
        a `:line_prefix` function which depends on this mode to produce useful results.
+    - `:typed_standalone_lists`: When set to `true`, a list which is not referenced and
+      has no other statements about its head is encoded as a collection with an added
+      `rdf:type rdf:List` statement (`(1 2 3) a rdf:List .`), since a statement can't
+      consist of a collection only. Note that the encoded data then contains a statement
+      which the given data doesn't contain. By default, such a list is encoded without
+      an additional statement as a blank node property list with the rest of the list
+      as a collection (`[ rdf:first 1 ; rdf:rest (2 3) ] .`) (default: `false`).
     - `:indent`: Allows to specify the number of spaces the output should be indented.
     - `:indent_width`: Allows to specify the number of spaces that should be used for
       indentations (default: 4).
@@ -179,7 +186,7 @@ defmodule RDF.TurtleTriG.Encoder do
   defp graph(%State{graph: %Graph{name: name}} = state) do
     [
       "GRAPH ",
-      term(name, state, :subject),
+      term(name, state, :graph_name),
       " {\n",
       graph_statements(State.indent(state)),
       line_prefixed("}", state, :closing, {:graph, name}),
@@ -214,19 +221,27 @@ defmodule RDF.TurtleTriG.Encoder do
     if Description.empty?(description) do
       raise Graph.EmptyDescriptionError, subject: description.subject
     else
-      case State.bnode_type(state, description.subject) do
-        :unrefed_bnode_subject_term -> unrefed_bnode_subject_term(description, state)
-        :unrefed_bnode_object_term -> []
-        :normal -> full_description_statements(description, state)
+      case description.subject do
+        %BlankNode{} = bnode -> bnode_description_statements(bnode, description, state)
+        _ -> full_description_statements(description, state)
       end
     end
   end
 
-  defp unrefed_bnode_subject_term(bnode_description, state) do
-    if !state.single_triple_lines && State.valid_list_node?(state, bnode_description.subject) do
+  defp bnode_description_statements(bnode, description, state) do
+    case State.bnode_type(state, bnode) do
+      :unreferenced -> unreferenced_bnode_statements(description, state)
+      # is rendered on the object position of its only reference
+      :inline -> []
+      :labeled -> full_description_statements(description, state)
+    end
+  end
+
+  defp unreferenced_bnode_statements(bnode_description, state) do
+    if remaining_description = list_subject_description(bnode_description, state) do
       bnode_description.subject
       |> list_term(state)
-      |> full_description_statements(list_subject_description(bnode_description), state)
+      |> full_description_statements(remaining_description, state)
     else
       [blank_node_property_list(bnode_description, state), " .\n"]
     end
@@ -339,18 +354,25 @@ defmodule RDF.TurtleTriG.Encoder do
     ]
   end
 
-  defp list_subject_description(description) do
-    description = Description.delete_predicates(description, [RDF.first(), RDF.rest()])
+  # Returns the statements following a list which is rendered as a collection on
+  # subject position, or `nil` when it can't be rendered this way.
+  #
+  # Since the Turtle grammar doesn't allow a statement consisting of a collection
+  # only, there must be further statements about the head of the list, unless the
+  # `:typed_standalone_lists` option allows to add one.
+  defp list_subject_description(description, state) do
+    if !state.single_triple_lines && State.valid_list_node?(state, description.subject) do
+      description = Description.delete_predicates(description, [RDF.first(), RDF.rest()])
 
-    if Description.empty?(description) do
-      # since the Turtle grammar doesn't allow bare lists, we add a statement
-      description |> RDF.type(RDF.List)
-    else
-      description
+      cond do
+        not Description.empty?(description) -> description
+        state.typed_standalone_lists -> RDF.type(description, RDF.List)
+        true -> nil
+      end
     end
   end
 
-  defp unrefed_bnode_object_term(bnode, state) do
+  defp inline_bnode_term(bnode, state) do
     if !state.single_triple_lines && State.valid_list_node?(state, bnode) do
       list_term(bnode, state)
     else
@@ -367,7 +389,9 @@ defmodule RDF.TurtleTriG.Encoder do
   end
 
   defp term(@rdf_type, _, :predicate), do: "a"
-  defp term(@rdf_nil, _, _), do: "()"
+
+  # on all other positions a collection is not allowed
+  defp term(@rdf_nil, _, position) when position in ~w[subject object list]a, do: "()"
 
   defp term(%IRI{} = iri, state, _) do
     based_name(iri, state.base) ||
@@ -375,9 +399,10 @@ defmodule RDF.TurtleTriG.Encoder do
       ["<", to_string(iri), ">"]
   end
 
-  defp term(%BlankNode{} = bnode, state, position) when position in ~w[object list]a do
-    if State.bnode_type(state, bnode) == :unrefed_bnode_object_term do
-      unrefed_bnode_object_term(bnode, state)
+  defp term(%BlankNode{} = bnode, state, position)
+       when position in ~w[object list quoted_object]a do
+    if State.bnode_type(state, bnode) == :inline do
+      inline_bnode_term(bnode, state)
     else
       to_string(bnode)
     end
@@ -407,11 +432,11 @@ defmodule RDF.TurtleTriG.Encoder do
   defp term({s, p, o}, state, _) do
     [
       "<< ",
-      term(s, state, :subject),
+      term(s, state, :quoted_subject),
       " ",
       term(p, state, :predicate),
       " ",
-      term(o, state, :object),
+      term(o, state, :quoted_object),
       " >>"
     ]
   end

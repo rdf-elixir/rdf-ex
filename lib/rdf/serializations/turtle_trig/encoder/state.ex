@@ -10,6 +10,7 @@ defmodule RDF.TurtleTriG.Encoder.State do
     :prefixes,
     :pn_local_validation,
     :single_triple_lines,
+    :typed_standalone_lists,
     :line_prefix,
     :base_indent,
     :indentation,
@@ -50,6 +51,7 @@ defmodule RDF.TurtleTriG.Encoder.State do
       indent_step: opts |> Keyword.get(:indent_width, @default_indent_width) |> indent_string(),
       line_prefix: line_prefix,
       single_triple_lines: !!line_prefix || Keyword.get(opts, :single_triple_lines),
+      typed_standalone_lists: Keyword.get(opts, :typed_standalone_lists, false),
       bnode_info: BnodeInfo.new(data),
       rdf_star: Keyword.get(opts, :rdf_star, RDF.star?())
     }
@@ -129,9 +131,7 @@ defmodule RDF.TurtleTriG.Encoder.State do
 
   def bnode_type(state, bnode), do: BnodeInfo.bnode_type(state.bnode_info, bnode)
 
-  def list_values(head, state),
-    do: BnodeInfo.list_values(state.bnode_info, state.graph.name, head)
+  def list_values(head, state), do: BnodeInfo.list_values(state.bnode_info, head)
 
-  def valid_list_node?(state, bnode),
-    do: BnodeInfo.valid_list_node?(state.bnode_info, state.graph.name, bnode)
+  def valid_list_node?(state, bnode), do: BnodeInfo.valid_list_node?(state.bnode_info, bnode)
 end

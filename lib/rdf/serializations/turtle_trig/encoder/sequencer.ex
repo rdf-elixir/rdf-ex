@@ -52,19 +52,15 @@ defmodule RDF.TurtleTriG.Encoder.Sequencer do
 
   defp description_order(%{subject: %IRI{}}, %{subject: %BlankNode{}}), do: true
   defp description_order(%{subject: %BlankNode{}}, %{subject: %IRI{}}), do: false
+  defp description_order(%{subject: s1}, %{subject: s2}), do: term_order(s1, s2)
 
-  defp description_order(%{subject: {s, p, o1}}, %{subject: {s, p, o2}}),
-    do: to_string(o1) < to_string(o2)
-
-  defp description_order(%{subject: {s, p1, _}}, %{subject: {s, p2, _}}),
-    do: to_string(p1) < to_string(p2)
-
-  defp description_order(%{subject: {s1, _, _}}, %{subject: {s2, _, _}}),
-    do: to_string(s1) < to_string(s2)
-
-  defp description_order(%{subject: {_, _, _}}, %{subject: _}), do: false
-  defp description_order(%{subject: _}, %{subject: {_, _, _}}), do: true
-  defp description_order(%{subject: s1}, %{subject: s2}), do: to_string(s1) < to_string(s2)
+  # Quoted triples are ordered by their first differing component, which can be a quoted triple itself.
+  defp term_order({s, p, o1}, {s, p, o2}), do: term_order(o1, o2)
+  defp term_order({s, p1, _}, {s, p2, _}), do: term_order(p1, p2)
+  defp term_order({s1, _, _}, {s2, _, _}), do: term_order(s1, s2)
+  defp term_order({_, _, _}, _), do: false
+  defp term_order(_, {_, _, _}), do: true
+  defp term_order(term1, term2), do: to_string(term1) < to_string(term2)
 
   def predications(%Description{predications: predications}) do
     sorted_predications =

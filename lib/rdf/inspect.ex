@@ -124,7 +124,12 @@ defimpl Inspect, for: RDF.Graph do
 
         body =
           graph
-          |> RDF.Turtle.write_string!(content: if(no_metadata, do: :triples), indent: 2)
+          |> RDF.Turtle.write_string!(
+            content: if(no_metadata, do: :triples),
+            indent: 2,
+            typed_standalone_lists:
+              Keyword.get(opts.custom_options, :typed_standalone_lists, false)
+          )
           |> String.trim_trailing()
 
         if content_only do
@@ -290,5 +295,30 @@ defimpl Inspect, for: RDF.Diff do
     triples
     |> Enum.map(&[prefix, &1])
     |> Enum.intersperse("\n")
+  end
+end
+
+defimpl Inspect, for: RDF.List do
+  def inspect(list, opts) do
+    if opts.structs do
+      # The graph of a list should show the list as a collection, also when this
+      # requires a rdf:type statement which is not part of the graph.
+      typed_opts = %{
+        opts
+        | custom_options: Keyword.put(opts.custom_options, :typed_standalone_lists, true)
+      }
+
+      case Inspect.Any.inspect(list, typed_opts) do
+        # Since Elixir 1.19 the options are returned too and used for the following
+        # elements of a container, which must not get the custom option.
+        {doc, %Inspect.Opts{} = returned_opts} ->
+          {doc, %{returned_opts | custom_options: opts.custom_options}}
+
+        doc ->
+          doc
+      end
+    else
+      list |> Map.from_struct() |> Inspect.Map.inspect(opts)
+    end
   end
 end

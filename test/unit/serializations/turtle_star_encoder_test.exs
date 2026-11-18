@@ -44,6 +44,243 @@ defmodule RDF.Star.Turtle.EncoderTest do
              """
   end
 
+  test "blank nodes with a description in quoted triples" do
+    # on subject position
+    RDF.graph(
+      [
+        {{~B"b", EX.p(), EX.o()}, EX.q(), EX.z()},
+        {~B"b", EX.q(), EX.o2()}
+      ],
+      prefixes: [nil: EX]
+    )
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+
+    _:b
+        :q :o2 .
+
+    << _:b :p :o >>
+        :q :z .
+    """)
+
+    # on object position
+    RDF.graph(
+      [
+        {{EX.s(), EX.p(), ~B"b"}, EX.q(), EX.z()},
+        {~B"b", EX.q(), EX.o2()}
+      ],
+      prefixes: [nil: EX]
+    )
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+
+    _:b
+        :q :o2 .
+
+    << :s :p _:b >>
+        :q :z .
+    """)
+
+    # in a quoted triple on object position
+    RDF.graph(
+      [
+        {EX.s(), EX.q(), {~B"b", EX.p(), EX.o()}},
+        {~B"b", EX.q(), EX.o2()}
+      ],
+      prefixes: [nil: EX]
+    )
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+
+    :s
+        :q << _:b :p :o >> .
+
+    _:b
+        :q :o2 .
+    """)
+
+    # as the head of a list
+    RDF.graph(
+      [
+        {{~B"b", EX.p(), EX.o()}, EX.q(), EX.z()},
+        {~B"b", RDF.first(), 1},
+        {~B"b", RDF.rest(), RDF.nil()}
+      ],
+      prefixes: [nil: EX, rdf: NS.RDF]
+    )
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+    @prefix rdf: <#{NS.RDF.__base_iri__()}> .
+
+    _:b
+        rdf:first 1 ;
+        rdf:rest () .
+
+    << _:b :p :o >>
+        :q :z .
+    """)
+  end
+
+  test "blank nodes in nested quoted triples" do
+    RDF.graph(
+      [
+        {{{~B"b", EX.p(), EX.o()}, EX.p(), EX.o()}, EX.q(), EX.z()},
+        {~B"b", EX.q(), EX.o2()}
+      ],
+      prefixes: [nil: EX]
+    )
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+
+    _:b
+        :q :o2 .
+
+    << << _:b :p :o >> :p :o >>
+        :q :z .
+    """)
+
+    RDF.graph(
+      [
+        {EX.s(), EX.q(), {EX.s1(), EX.p(), {EX.s2(), EX.p(), {EX.s3(), EX.p(), ~B"b"}}}},
+        {~B"b", EX.q(), EX.o2()}
+      ],
+      prefixes: [nil: EX]
+    )
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+
+    :s
+        :q << :s1 :p << :s2 :p << :s3 :p _:b >> >> >> .
+
+    _:b
+        :q :o2 .
+    """)
+
+    # without a description, but referenced multiple times
+    RDF.graph(
+      [
+        {{{EX.s(), EX.p(), ~B"b"}, EX.p(), EX.o()}, EX.q(), EX.z()},
+        {{EX.s(), EX.p(), ~B"b"}, EX.q(), EX.o2()}
+      ],
+      prefixes: [nil: EX]
+    )
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+
+    << :s :p _:b >>
+        :q :o2 .
+
+    << << :s :p _:b >> :p :o >>
+        :q :z .
+    """)
+
+    # in its own description, where rendering it inline would never come to an end
+    RDF.graph(
+      [
+        {EX.s(), EX.p(), ~B"b"},
+        {~B"b", EX.q(), {{EX.s(), EX.p(), ~B"b"}, EX.p(), EX.o()}}
+      ],
+      prefixes: [nil: EX]
+    )
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+
+    :s
+        :p _:b .
+
+    _:b
+        :q << << :s :p _:b >> :p :o >> .
+    """)
+
+    # without a description and referenced once, as in a quoted triple which is not nested
+    s = EX.s()
+    p = EX.p()
+    o = EX.o()
+    q = EX.q()
+    z = EX.z()
+
+    assert (encoded =
+              {{{s, p, ~B"b"}, p, o}, q, z}
+              |> RDF.graph(prefixes: [nil: EX])
+              |> Turtle.Encoder.encode!()) ==
+             """
+             @prefix : <http://example.com/> .
+
+             << << :s :p [] >> :p :o >>
+                 :q :z .
+             """
+
+    assert [{{{^s, ^p, %BlankNode{}}, ^p, ^o}, ^q, ^z}] =
+             encoded |> Turtle.read_string!() |> Graph.triples()
+  end
+
+  test "rdf:nil in quoted triples" do
+    # is not rendered as an empty collection, which is not allowed there
+    RDF.graph({{EX.s(), EX.p(), RDF.nil()}, EX.q(), EX.z()}, prefixes: [nil: EX, rdf: NS.RDF])
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+    @prefix rdf: <#{NS.RDF.__base_iri__()}> .
+
+    << :s :p rdf:nil >>
+        :q :z .
+    """)
+
+    RDF.graph({{RDF.nil(), EX.p(), EX.o()}, EX.q(), EX.z()}, prefixes: [nil: EX, rdf: NS.RDF])
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+    @prefix rdf: <#{NS.RDF.__base_iri__()}> .
+
+    << rdf:nil :p :o >>
+        :q :z .
+    """)
+
+    RDF.graph(
+      {{EX.s(), EX.p(), {EX.s(), EX.p(), RDF.nil()}}, EX.q(), EX.z()},
+      prefixes: [nil: EX, rdf: NS.RDF]
+    )
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+    @prefix rdf: <#{NS.RDF.__base_iri__()}> .
+
+    << :s :p << :s :p rdf:nil >> >>
+        :q :z .
+    """)
+
+    # the end of a list in a quoted triple which is not asserted
+    RDF.graph(
+      [
+        {{~B"b", RDF.rest(), RDF.nil()}, EX.q(), EX.z()},
+        {~B"b", RDF.first(), 1}
+      ],
+      prefixes: [nil: EX, rdf: NS.RDF]
+    )
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+    @prefix rdf: <#{NS.RDF.__base_iri__()}> .
+
+    _:b
+        rdf:first 1 .
+
+    << _:b rdf:rest rdf:nil >>
+        :q :z .
+    """)
+
+    # while the empty collection is still used where it is allowed
+    RDF.graph(
+      [
+        {EX.s(), EX.p(), RDF.nil()},
+        {{EX.s(), EX.p(), RDF.nil()}, EX.q(), EX.z()}
+      ],
+      prefixes: [nil: EX]
+    )
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+
+    :s
+        :p () {| :q :z |} .
+    """)
+  end
+
   test "quoted triple on object position" do
     assert RDF.graph({EX.a(), EX.q(), {EX.s(), EX.p(), EX.o()}}, prefixes: [nil: EX])
            |> Turtle.Encoder.encode!() ==
@@ -53,6 +290,52 @@ defmodule RDF.Star.Turtle.EncoderTest do
              :a
                  :q << :s :p :o >> .
              """
+  end
+
+  test "nested quoted triples on subject position" do
+    graph =
+      RDF.graph(
+        [
+          {{{EX.s(), EX.p(), EX.o()}, EX.p(), EX.o()}, EX.q(), EX.z()},
+          {{EX.s(), EX.p(), EX.o2()}, EX.q(), EX.z()}
+        ],
+        prefixes: [nil: EX]
+      )
+
+    assert (encoded = Turtle.Encoder.encode!(graph)) ==
+             """
+             @prefix : <http://example.com/> .
+
+             << :s :p :o2 >>
+                 :q :z .
+
+             << << :s :p :o >> :p :o >>
+                 :q :z .
+             """
+
+    assert Graph.equal?(Turtle.read_string!(encoded), graph)
+
+    graph =
+      RDF.graph(
+        [
+          {{EX.s(), EX.p(), {EX.s(), EX.p(), EX.o2()}}, EX.q(), EX.z()},
+          {{EX.s(), EX.p(), {EX.s(), EX.p(), EX.o1()}}, EX.q(), EX.z()}
+        ],
+        prefixes: [nil: EX]
+      )
+
+    assert (encoded = Turtle.Encoder.encode!(graph)) ==
+             """
+             @prefix : <http://example.com/> .
+
+             << :s :p << :s :p :o1 >> >>
+                 :q :z .
+
+             << :s :p << :s :p :o2 >> >>
+                 :q :z .
+             """
+
+    assert Graph.equal?(Turtle.read_string!(encoded), graph)
   end
 
   test "single annotation" do
@@ -154,6 +437,40 @@ defmodule RDF.Star.Turtle.EncoderTest do
                              :graph <http://host1/>
                          ] |} .
              """
+  end
+
+  test "annotations of statements with blank nodes" do
+    RDF.graph(
+      [
+        {~B"b", EX.p(), EX.o()},
+        {{~B"b", EX.p(), EX.o()}, EX.q(), EX.z()}
+      ],
+      prefixes: [nil: EX]
+    )
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+
+    _:b
+        :p :o {| :q :z |} .
+    """)
+
+    RDF.graph(
+      [
+        {EX.s(), EX.p(), ~B"b"},
+        {{EX.s(), EX.p(), ~B"b"}, EX.q(), EX.z()},
+        {~B"b", EX.q(), EX.o2()}
+      ],
+      prefixes: [nil: EX]
+    )
+    |> assert_lossless_encoding("""
+    @prefix : <http://example.com/> .
+
+    :s
+        :p _:b {| :q :z |} .
+
+    _:b
+        :q :o2 .
+    """)
   end
 
   test "nested annotations" do
@@ -357,4 +674,7 @@ defmodule RDF.Star.Turtle.EncoderTest do
              AT2             :q :z |} .
              """
   end
+
+  defp assert_lossless_encoding(graph, expected),
+    do: assert_lossless_encoding(graph, Turtle, expected, [])
 end

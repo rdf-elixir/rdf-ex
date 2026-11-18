@@ -7,6 +7,7 @@ defmodule RDF.Test.Case do
 
   alias RDF.{Dataset, Graph, Description, IRI}
   import RDF, only: [iri: 1]
+  import RDF.Test.Assertions
 
   using do
     quote do
@@ -133,4 +134,40 @@ defmodule RDF.Test.Case do
     |> Map.get(iri(graph_context))
     |> graph_includes_statement?({subject, predicate, objects})
   end
+
+  ###############################
+  # Serializations
+
+  @doc """
+  Asserts that `data` is encoded in the serialization `format` as `expected` and that
+  decoding the result gives `data` again.
+
+  Returns the encoding.
+  """
+  def assert_lossless_encoding(data, format, expected, opts) do
+    assert (encoded = format.write_string!(data, opts)) == expected
+
+    decoded = format.read_string!(encoded)
+
+    if quoted_triples?(data) do
+      # The isomorphism of data with blank nodes in quoted triples can't be checked,
+      # since the canonicalization doesn't relabel them. The decoded data must be the
+      # same instead, which requires that all blank nodes are encoded with their labels.
+      # TODO: use assert_rdf_isomorphic when the canonicalization supports quoted triples
+      assert Dataset.equal?(to_dataset(decoded), to_dataset(data))
+    else
+      assert_rdf_isomorphic decoded, data
+    end
+
+    encoded
+  end
+
+  defp quoted_triples?(data) do
+    Enum.any?(data, fn statement ->
+      statement |> Tuple.to_list() |> Enum.any?(&is_tuple/1)
+    end)
+  end
+
+  defp to_dataset(%Dataset{} = dataset), do: dataset
+  defp to_dataset(data), do: Dataset.new(data)
 end

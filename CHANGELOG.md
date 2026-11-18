@@ -15,6 +15,13 @@ Elixir versions < 1.16 are no longer supported.
   with properties and the graph-level pendant of `RDF.Description.delete_predicates/2`
 - `RDF.Data.split_with/2` which splits the given data structure in two according 
   to a given function
+- `:typed_standalone_lists` option on the Turtle and TriG encoders, which encodes a
+  list which is not referenced and has no other statements about its head as a
+  collection by adding a `rdf:type rdf:List` statement (`(1 2 3) a rdf:List .`)
+- a custom option `:typed_standalone_lists` on the `Inspect` implementation of
+  `RDF.Graph` to encode the graph with the encoder option of the same name; it is
+  used by the new `Inspect` implementation of `RDF.List`, which still shows a list
+  as a collection
 
 ### Changed
 
@@ -22,6 +29,17 @@ Elixir versions < 1.16 are no longer supported.
   the `opts` argument is now required (pass `[]` for the previous default).
   This was necessary because default arguments in protocol definitions are
   deprecated as of Elixir 1.20.
+- The Turtle and TriG encoders no longer add a `rdf:type rdf:List` statement to a
+  list which is not referenced and has no other statements about its head. Such a
+  list is now encoded as a blank node property list with the rest of the list as a
+  collection (`[ rdf:first 1 ; rdf:rest (2 3) ] .`), so that decoding the result
+  gives the encoded graph again. The previous encoding is available with the new
+  `:typed_standalone_lists` option.
+- The Turtle and TriG encoders use a label only for those blank nodes of a blank
+  node cycle which need one: the other blank nodes of a cycle through a blank node
+  which is labeled anyway, since it is referenced multiple times, are now nested.
+  The encoding of blank node cycles and of ill-formed lists no longer depends on
+  the labels of the blank nodes.
 
 ### Fixed
 
@@ -44,6 +62,26 @@ Elixir versions < 1.16 are no longer supported.
   function also for prefixes mapped to the same namespace in both prefix maps
 - error messages of `RDF.Namespace`, `RDF.Vocabulary.Namespace` and `RDF.PropertyMap`
   showed module names with their internal `Elixir.` prefix
+- the TriG encoder lost statements or split a blank node into multiple ones, when a
+  blank node occurred in more than one graph or was used as a graph name; e.g. a blank
+  node which was referenced in one graph and described in another one was encoded as
+  `[]` and its description was dropped
+- the Turtle and TriG encoders lost the other statements about the nodes of a RDF list
+  when they encoded it as a collection; for the head of a referenced list this depended
+  on the label of the blank node and happened in particular with generated labels, so
+  that reading and writing such a Turtle document was enough to lose these statements
+- the Turtle and TriG encoders lost the description of a blank node occurring in a
+  quoted triple, which dropped an annotated statement with a blank node subject
+  together with its annotation, or produced a blank node property list inside of the
+  quoted triple, which is not valid Turtle; a blank node in a nested quoted triple was
+  encoded as a different blank node than the one with its description, and the
+  encoders didn't terminate when this description contained the nested quoted triple
+- the Turtle and TriG encoders raised a `Protocol.UndefinedError` on graphs with
+  multiple quoted triples on subject position when one of them had a quoted triple
+  as subject or object
+- the Turtle and TriG encoders rendered `rdf:nil` as the empty collection `()` also
+  where a collection is not allowed, which produced a document that couldn't be read
+  again: inside of a quoted triple, as a graph name, as a predicate and as a datatype
 - various typespecs
 
 [Compare v3.0.1...HEAD](https://github.com/rdf-elixir/rdf-ex/compare/v3.0.1...HEAD)
