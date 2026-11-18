@@ -592,6 +592,55 @@ defmodule RDF.Dataset do
   def graphs(%__MODULE__{} = dataset), do: Map.values(dataset.graphs)
 
   @doc """
+  Checks if any graph of the given `dataset` has statements with a quoted triple on subject or object position.
+
+  See `RDF.Graph.has_star_statements?/1`.
+
+  ## Examples
+
+      iex> RDF.Dataset.new({EX.S, EX.p, EX.O, EX.Graph})
+      ...> |> RDF.Dataset.has_star_statements?()
+      false
+
+      iex> RDF.Dataset.new({EX.S, EX.p, {EX.S, EX.p, EX.O}, EX.Graph})
+      ...> |> RDF.Dataset.has_star_statements?()
+      true
+
+  """
+  @spec has_star_statements?(t) :: boolean
+  def has_star_statements?(%__MODULE__{} = dataset) do
+    dataset |> graphs() |> Enum.any?(&Graph.has_star_statements?/1)
+  end
+
+  @doc """
+  Returns the `RDF.Dataset` without all statements including quoted triples on subject or object position.
+
+  A graph which consisted of such statements only is removed, as with `delete/3`.
+
+  See `RDF.Graph.without_star_statements/1`.
+  """
+  @spec without_star_statements(t) :: t
+  def without_star_statements(%__MODULE__{} = dataset) do
+    %{
+      dataset
+      | graphs:
+          Enum.reduce(dataset.graphs, dataset.graphs, fn {graph_name, graph}, graphs ->
+            if Graph.has_star_statements?(graph) do
+              filtered_graph = Graph.without_star_statements(graph)
+
+              if Graph.empty?(filtered_graph) do
+                Map.delete(graphs, graph_name)
+              else
+                Map.put(graphs, graph_name, filtered_graph)
+              end
+            else
+              graphs
+            end
+          end)
+    }
+  end
+
+  @doc """
   A list of all graph names within the dataset.
 
   Note, that this includes `nil` when the dataset has a default graph.

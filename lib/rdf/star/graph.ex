@@ -63,6 +63,35 @@ defmodule RDF.Star.Graph do
     }
   end
 
+  @spec has_star_statements?(Graph.t()) :: boolean
+  def has_star_statements?(%Graph{descriptions: descriptions}) do
+    descriptions |> :maps.iterator() |> :maps.next() |> any_star_description?()
+  end
+
+  # Iterators instead of Enum.any?/2, since this check runs over the whole data
+  # before every encoding into a format without RDF-star support and has to
+  # stop at the first hit.
+  defp any_star_description?(:none), do: false
+
+  defp any_star_description?({subject, description, iterator}) do
+    is_tuple(subject) or any_quoted_triple_object?(description.predications) or
+      any_star_description?(:maps.next(iterator))
+  end
+
+  defp any_quoted_triple_object?(predications) do
+    predications |> :maps.iterator() |> :maps.next() |> any_quoted_triple_objects?()
+  end
+
+  defp any_quoted_triple_objects?(:none), do: false
+
+  defp any_quoted_triple_objects?({_predicate, objects, iterator}) do
+    any_quoted_triple?(:maps.keys(objects)) or
+      any_quoted_triple_objects?(:maps.next(iterator))
+  end
+
+  defp any_quoted_triple?([]), do: false
+  defp any_quoted_triple?([object | rest]), do: is_tuple(object) or any_quoted_triple?(rest)
+
   @spec without_star_statements(Graph.t()) :: Graph.t()
   def without_star_statements(%Graph{} = graph) do
     %Graph{

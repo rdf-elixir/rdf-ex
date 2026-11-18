@@ -15,6 +15,10 @@ Elixir versions < 1.16 are no longer supported.
   with properties and the graph-level pendant of `RDF.Description.delete_predicates/2`
 - `RDF.Data.split_with/2` which splits the given data structure in two according 
   to a given function
+- `RDF.Graph.has_star_statements?/1` and `RDF.Dataset.has_star_statements?/1` to
+  check for statements with quoted triples on subject or object position
+- `RDF.Dataset.without_star_statements/1` as the dataset-level pendant of
+  `RDF.Graph.without_star_statements/1`
 - `:typed_standalone_lists` option on the Turtle and TriG encoders, which encodes a
   list which is not referenced and has no other statements about its head as a
   collection by adding a `rdf:type rdf:List` statement (`(1 2 3) a rdf:List .`)

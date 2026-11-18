@@ -959,6 +959,26 @@ defmodule RDF.Graph do
   defdelegate without_star_statements(graph), to: RDF.Star.Graph
 
   @doc """
+  Checks if the given `graph` has statements with a quoted triple on subject or object position.
+
+  This check stops at the first such statement, but requires a full walk-through
+  of all triples when there is none.
+
+  ## Examples
+
+      iex> RDF.Graph.new({EX.S, EX.p, EX.O})
+      ...> |> RDF.Graph.has_star_statements?()
+      false
+
+      iex> RDF.Graph.new({EX.S, EX.p, {EX.S, EX.p, EX.O}})
+      ...> |> RDF.Graph.has_star_statements?()
+      true
+
+  """
+  @spec has_star_statements?(t) :: boolean
+  defdelegate has_star_statements?(graph), to: RDF.Star.Graph
+
+  @doc """
   Gets and updates the description of the given subject, in a single pass.
 
   Invokes the passed function on the `RDF.Description` of the given subject;

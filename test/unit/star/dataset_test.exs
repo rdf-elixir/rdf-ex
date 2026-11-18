@@ -54,4 +54,77 @@ defmodule RDF.Star.Dataset.Test do
              |> Dataset.put(statement(), graph: EX.Graph)
              |> Dataset.statements()
   end
+
+  describe "has_star_statements?/1" do
+    test "when no quoted triples exist" do
+      refute Dataset.has_star_statements?(dataset())
+
+      refute dataset()
+             |> Dataset.put(statement())
+             |> Dataset.put(statement(), graph: EX.Graph)
+             |> Dataset.has_star_statements?()
+    end
+
+    test "quoted triples in the default graph" do
+      assert Dataset.has_star_statements?(dataset_with_annotation())
+
+      assert dataset()
+             |> Dataset.put(statement(), graph: EX.Graph)
+             |> Dataset.put(description_with_quoted_triple_object())
+             |> Dataset.has_star_statements?()
+    end
+
+    test "quoted triples in a named graph" do
+      assert dataset()
+             |> Dataset.put(statement())
+             |> Dataset.put({statement(), EX.ap(), EX.ao(), EX.Graph})
+             |> Dataset.has_star_statements?()
+
+      assert dataset()
+             |> Dataset.put(statement())
+             |> Dataset.put(description_with_quoted_triple_object(), graph: EX.Graph)
+             |> Dataset.has_star_statements?()
+    end
+  end
+
+  describe "without_star_statements/1" do
+    test "when no quoted triples exist" do
+      assert Dataset.without_star_statements(dataset()) == dataset()
+
+      dataset =
+        dataset()
+        |> Dataset.put(statement())
+        |> Dataset.put(statement(), graph: EX.Graph)
+
+      assert Dataset.without_star_statements(dataset) == dataset
+    end
+
+    test "removes the statements with quoted triples from all graphs" do
+      assert dataset()
+             |> Dataset.put(statement())
+             |> Dataset.put(statement(), graph: EX.Graph)
+             |> Dataset.add({statement(), EX.ap(), EX.ao()})
+             |> Dataset.add(description_with_quoted_triple_object(), graph: EX.Graph)
+             |> Dataset.without_star_statements() ==
+               dataset()
+               |> Dataset.put(statement())
+               |> Dataset.put(statement(), graph: EX.Graph)
+    end
+
+    test "removes the graphs which consisted of such statements only" do
+      assert dataset()
+             |> Dataset.put(statement())
+             |> Dataset.add({statement(), EX.ap(), EX.ao(), EX.Graph})
+             |> Dataset.without_star_statements() ==
+               Dataset.put(dataset(), statement())
+
+      assert Dataset.without_star_statements(dataset_with_annotation()) == dataset()
+    end
+
+    test "keeps graphs which were empty before" do
+      dataset = Dataset.add(dataset(), Graph.new(name: EX.Graph))
+
+      assert Dataset.without_star_statements(dataset) == dataset
+    end
+  end
 end

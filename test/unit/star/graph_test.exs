@@ -1857,6 +1857,46 @@ defmodule RDF.Star.GraphTest do
     end
   end
 
+  describe "has_star_statements?/1" do
+    test "when no quoted triples exist" do
+      refute Graph.has_star_statements?(RDF.graph())
+      refute Graph.has_star_statements?(RDF.graph(statement()))
+    end
+
+    test "quoted triples on subject position" do
+      assert Graph.has_star_statements?(graph_with_annotation())
+      assert graph_with_annotation() |> Graph.add(statement()) |> Graph.has_star_statements?()
+    end
+
+    test "quoted triples on object position" do
+      assert description_with_quoted_triple_object()
+             |> RDF.graph()
+             |> Graph.has_star_statements?()
+
+      assert RDF.graph([
+               statement(),
+               {EX.S, EX.p(), [EX.O1, statement(), EX.O2]},
+               {EX.S, EX.p2(), EX.O}
+             ])
+             |> Graph.has_star_statements?()
+    end
+
+    test "is consistent with without_star_statements/1" do
+      for graph <- [
+            RDF.graph(),
+            RDF.graph(statement()),
+            graph_with_annotation(),
+            graph_with_quoted_triples(),
+            Graph.add(graph_with_quoted_triples(), statement())
+          ] do
+        assert Graph.has_star_statements?(graph) ==
+                 (Graph.without_star_statements(graph) != graph)
+
+        refute graph |> Graph.without_star_statements() |> Graph.has_star_statements?()
+      end
+    end
+  end
+
   test "include?/3" do
     assert Graph.include?(graph_with_quoted_triples(), star_statement())
     assert Graph.include?(graph_with_quoted_triples(), {EX.As, EX.ap(), statement()})
