@@ -137,10 +137,18 @@ defmodule RDF.Star.Statement do
       true
       iex> RDF.Star.Statement.star_statement?({{EX.S, EX.P, EX.O}, EX.AP, EX.AO})
       true
+      iex> RDF.Star.Statement.star_statement?({EX.S, EX.P, EX.O, EX.G})
+      false
+      iex> RDF.Star.Statement.star_statement?({EX.AS, EX.AP, {EX.S, EX.P, EX.O}, EX.G})
+      true
+      iex> RDF.Star.Statement.star_statement?({{EX.S, EX.P, EX.O}, EX.AP, EX.AO, EX.G})
+      true
 
   """
   @spec star_statement?(Triple.t() | Quad.t() | any) :: boolean
   def star_statement?({{_, _, _}, _, _}), do: true
   def star_statement?({_, _, {_, _, _}}), do: true
+  def star_statement?({{_, _, _}, _, _, _}), do: true
+  def star_statement?({_, _, {_, _, _}, _}), do: true
   def star_statement?(_), do: false
 end

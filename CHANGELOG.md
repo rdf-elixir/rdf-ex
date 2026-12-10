@@ -88,6 +88,8 @@ Elixir versions < 1.16 are no longer supported.
 - the Turtle and TriG encoders rendered `rdf:nil` as the empty collection `()` also
   where a collection is not allowed, which produced a document that couldn't be read
   again: inside of a quoted triple, as a graph name, as a predicate and as a datatype
+- `RDF.Star.Statement.star_statement?/1` returned `false` for every quad, also for
+  one with a quoted triple on subject or object position
 - various typespecs
 
 [Compare v3.0.1...HEAD](https://github.com/rdf-elixir/rdf-ex/compare/v3.0.1...HEAD)
