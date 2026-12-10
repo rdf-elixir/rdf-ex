@@ -63,6 +63,7 @@ defmodule RDF.Mixfile do
       {:jason, "~> 1.4"},
       {:jcs, "~> 0.2"},
       {:protocol_ex, "~> 0.5"},
+      {:nimble_options, "~> 1.0"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.40", only: :dev, runtime: false},

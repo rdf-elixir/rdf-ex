@@ -125,6 +125,23 @@ defmodule RDF.NTriples.EncoderTest do
                <http://example.org/#S> <http://example.org/#p> _:b1 .
                """
     end
+
+    test ":sort option with a list or stream of triples" do
+      triples = [
+        RDF.triple(EX.S2, EX.p(), EX.O),
+        RDF.triple(EX.S1, EX.p(), EX.O),
+        RDF.triple(EX.S2, EX.p(), EX.O)
+      ]
+
+      for data <- [triples, Stream.map(triples, & &1)] do
+        assert NTriples.Encoder.encode!(data, sort: true) ==
+                 """
+                 <http://example.org/#S1> <http://example.org/#p> <http://example.org/#O> .
+                 <http://example.org/#S2> <http://example.org/#p> <http://example.org/#O> .
+                 <http://example.org/#S2> <http://example.org/#p> <http://example.org/#O> .
+                 """
+      end
+    end
   end
 
   describe "stream/2" do

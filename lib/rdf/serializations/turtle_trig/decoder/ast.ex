@@ -2,7 +2,15 @@ defmodule RDF.TurtleTriG.Decoder.AST do
   @moduledoc false
 
   alias RDF.{Graph, Dataset, IRI, Literal}
+  alias RDF.Serialization.ParseError
   alias RDF.TurtleTriG.Decoder.State
+
+  # What the lexer and the parser can't detect, is raised as a ParseError without a format
+  # during the build, and returned by the build functions. Other exceptions are not caught:
+  # they are caused by invalid options or by bugs, not by the document.
+
+  def build(:graph, ast, base_iri, opts), do: build_graph(ast, base_iri, opts)
+  def build(:dataset, ast, base_iri, opts), do: build_dataset(ast, base_iri, opts)
 
   def build_dataset(ast, base_iri, opts \\ []) do
     {dataset, %State{namespaces: namespaces, base_iri: base_iri}} =
@@ -22,7 +30,7 @@ defmodule RDF.TurtleTriG.Decoder.AST do
 
     {:ok, set_graph_directives(dataset, base_iri, namespaces)}
   rescue
-    error -> {:error, Exception.message(error)}
+    error in ParseError -> {:error, error}
   end
 
   def build_graph(ast, base_iri, opts \\ []) do
@@ -31,7 +39,7 @@ defmodule RDF.TurtleTriG.Decoder.AST do
 
     {:ok, set_graph_directives(graph, base_iri, namespaces)}
   rescue
-    error -> {:error, Exception.message(error)}
+    error in ParseError -> {:error, error}
   end
 
   defp do_build_graph(ast, graph, state) do
@@ -73,7 +81,7 @@ defmodule RDF.TurtleTriG.Decoder.AST do
     cond do
       IRI.absolute?(iri) -> %State{state | base_iri: RDF.iri(iri)}
       not is_nil(base_iri) -> %State{state | base_iri: IRI.absolute(iri, base_iri)}
-      true -> raise "Could not resolve relative IRI '#{iri}', no base iri provided"
+      true -> raise ParseError, description: unresolvable_relative_iri(iri)
     end
   end
 
@@ -114,7 +122,7 @@ defmodule RDF.TurtleTriG.Decoder.AST do
     if ns = State.ns(state, prefix) do
       {RDF.iri(ns <> local_name_unescape(name)), statements, state}
     else
-      raise "line #{line_number}: undefined prefix #{inspect(prefix)}"
+      raise ParseError, line: line_number, description: "undefined prefix #{inspect(prefix)}"
     end
   end
 
@@ -122,16 +130,26 @@ defmodule RDF.TurtleTriG.Decoder.AST do
     if ns = State.ns(state, prefix) do
       {RDF.iri(ns), statements, state}
     else
-      raise "line #{line_number}: undefined prefix #{inspect(prefix)}"
+      raise ParseError, line: line_number, description: "undefined prefix #{inspect(prefix)}"
     end
   end
 
   defp resolve_node({:relative_iri, relative_iri}, _, %State{base_iri: nil}) do
-    raise "Could not resolve relative IRI '#{relative_iri}', no base iri provided"
+    raise ParseError, description: unresolvable_relative_iri(relative_iri)
+  end
+
+  defp resolve_node({:invalid_iri, line, value}, _, _) do
+    raise ParseError, line: line, description: "#{value} is not a valid IRI"
   end
 
   defp resolve_node({:relative_iri, relative_iri}, statements, state) do
-    {IRI.absolute(relative_iri, state.base_iri), statements, state}
+    if iri = IRI.absolute(relative_iri, state.base_iri) do
+      {iri, statements, state}
+    else
+      raise ParseError,
+        description:
+          "could not resolve relative IRI '#{relative_iri}' against the relative base IRI '#{state.base_iri}'"
+    end
   end
 
   defp resolve_node({:anon}, statements, state) do
@@ -192,8 +210,11 @@ defmodule RDF.TurtleTriG.Decoder.AST do
   end
 
   defp resolve_node({:ok, %IRI{} = iri}, statements, state), do: {iri, statements, state}
-  defp resolve_node({:error, error}, _statements, _state), do: raise(error)
   defp resolve_node(node, statements, state), do: {node, statements, state}
+
+  defp unresolvable_relative_iri(iri) do
+    "could not resolve relative IRI '#{iri}', no base IRI provided"
+  end
 
   defp local_name_unescape(string),
     do: Macro.unescape_string(string, &local_name_unescape_map(&1))

@@ -503,7 +503,7 @@ defmodule RDF.Turtle.DecoderTest do
 
   describe "relative IRIs" do
     test "without explicit in-doc base and no document_base option option given" do
-      assert_raise RuntimeError, fn ->
+      assert_raise RDF.Serialization.ParseError, fn ->
         Turtle.Decoder.decode!(
           "<#Aaron> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <#Person> ."
         )
@@ -549,17 +549,86 @@ defmodule RDF.Turtle.DecoderTest do
     end
 
     test "when a given base is itself relative" do
-      assert_raise RuntimeError, fn ->
+      assert_raise RDF.Serialization.ParseError, fn ->
         Turtle.Decoder.decode!("""
         @base <foo> .
         <#Aaron> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <#Person> .
         """)
       end
 
-      assert_raise RuntimeError, fn ->
+      assert_raise RDF.Serialization.ParseError, fn ->
         Turtle.Decoder.decode!(
           "<#Aaron> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <#Person> .",
           base: "foo"
+        )
+      end
+    end
+  end
+
+  describe "parse errors" do
+    alias RDF.Serialization.ParseError
+
+    test "of the lexer" do
+      assert Turtle.Decoder.decode("<http://example.org/#S> <http://example.org/#p> ? .") ==
+               {:error,
+                %ParseError{
+                  format: RDF.Turtle,
+                  line: 1,
+                  description: ~s[illegal characters "?"]
+                }}
+    end
+
+    test "of the parser" do
+      assert Turtle.Decoder.decode("\n\n<http://example.org/#S> <http://example.org/#p> .") ==
+               {:error,
+                %ParseError{
+                  format: RDF.Turtle,
+                  line: 3,
+                  description: "syntax error before: '.'"
+                }}
+    end
+
+    test "undefined prefixes" do
+      assert Turtle.Decoder.decode("""
+             <http://example.org/#S>
+               <http://example.org/#p> ex:O .
+             """) ==
+               {:error,
+                %ParseError{
+                  format: RDF.Turtle,
+                  line: 2,
+                  description: ~s[undefined prefix "ex"]
+                }}
+    end
+
+    test "relative IRIs without a base" do
+      assert Turtle.Decoder.decode("<http://example.org/#S> <http://example.org/#p> <O> .") ==
+               {:error,
+                %ParseError{
+                  format: RDF.Turtle,
+                  line: nil,
+                  description: "could not resolve relative IRI 'O', no base IRI provided"
+                }}
+    end
+
+    test "decode!/2 raises the error" do
+      assert_raise ParseError, ~s[Turtle parse error on line 1: undefined prefix "ex"], fn ->
+        Turtle.Decoder.decode!("ex:S ex:p ex:O .")
+      end
+
+      assert_raise ParseError,
+                   "Turtle parse error: could not resolve relative IRI 'O', no base IRI provided",
+                   fn ->
+                     Turtle.Decoder.decode!(
+                       "<http://example.org/#S> <http://example.org/#p> <O> ."
+                     )
+                   end
+    end
+
+    test "errors which are not caused by the document are raised" do
+      assert_raise UndefinedFunctionError, fn ->
+        Turtle.Decoder.decode("<http://example.org/#S> <http://example.org/#p> [] .",
+          bnode_gen: :nope
         )
       end
     end

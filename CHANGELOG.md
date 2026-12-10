@@ -26,9 +26,105 @@ Elixir versions < 1.16 are no longer supported.
   `RDF.Graph` to encode the graph with the encoder option of the same name; it is
   used by the new `Inspect` implementation of `RDF.List`, which still shows a list
   as a collection
+- Serialization formats declare their capabilities, which can be queried on every
+  format module: `structure_type/0` (`:graph` or `:dataset`), `rdf_star_support?/0`,
+  `read_support?/0`, `write_support?/0`, `read_stream_support?/0` and
+  `write_stream_support?/0`. Further new metadata functions are `label/0`,
+  `name_aliases/0` and the plural `media_types/0` and `extensions/0`.
+- Serialization formats which can only be read or only be written, declared with
+  `decoder: nil` resp. `encoder: nil`
+- The write functions of all serialization formats accept every `RDF.Data.Source`,
+  and lists and streams of statements, and convert the data to the structure of
+  the format:
+  - an `RDF.Dataset` can be written in a graph format like Turtle or N-Triples: a
+    dataset without named graphs as its default graph, a dataset with named graphs
+    with the new `:on_named_graphs` option, which is `:error` by default and writes
+    the union of all graphs with `:merge`
+  - the `:default_graph_name` option of N-Quads, which sets the graph for the
+    statements of a description or graph, is available on all dataset formats,
+    i.e. also on TriG
+  - an encoder which just needs the statements declares this with the new `:input`
+    option of `use RDF.Serialization.Encoder`, like the N-Triples and N-Quads
+    encoders: the statements of a list, a stream or another `RDF.Data.Source` are
+    then not collected in a graph or dataset first, but written in their order
+    and with their duplicates, those of a stream lazily; both options above are
+    applied to them statement by statement
+- Errors of the serialization functions are exception structs:
+  `RDF.Serialization.ParseError` with the `line` of the error,
+  `RDF.Serialization.UnknownFormatError`, `RDF.Serialization.UnsupportedCapabilityError`,
+  `RDF.Serialization.NamedGraphsUnsupportedError`, `RDF.Serialization.RDFStarUnsupportedError`
+  and `RDF.Serialization.EncodingError`
+- The options of the built-in decoders and encoders are declared as `NimbleOptions`
+  schemas, which are available with `options/0` on the decoder and encoder modules
 
 ### Changed
 
+- Serialization formats are declared with options of `use RDF.Serialization.Format` now.
+  The options are validated at compile-time, `:name` and `:structure_type` are
+  required. A format module no longer depends on its decoder and encoder modules
+  at compile-time.
+
+      defmodule SomeFormat do
+        use RDF.Serialization.Format,
+          name: :some_format,
+          label: "Some Format",
+          iri: "http://example.com/some_format",
+          media_types: ["application/some-format"],
+          extensions: ["ext"],
+          structure_type: :graph
+      end
+
+- `id/0` on the serialization formats was renamed to `iri/0`
+- Decoders and encoders declare whether they support streaming with the `:streaming`
+  option of `use RDF.Serialization.Decoder` resp. `use RDF.Serialization.Encoder`
+  (`false`, `:supported` or `:preferred`) instead of this being derived from the
+  presence of the `decode_from_stream/2` resp. `stream/2` function. A declaration
+  which doesn't fit the implementation is a compile error.
+- Encoders are only called with the structure of their format, an `RDF.Graph` or
+  an `RDF.Dataset`, or with an enumerable of statements, when they declare
+  `input: :statements`; the conversion of other data is done by the write functions.
+  So `RDF.Turtle.Encoder.encode/2` no longer accepts an `RDF.Description` and
+  `RDF.TriG.Encoder.encode/2` no longer an `RDF.Description` or `RDF.Graph`, when
+  they are called directly; use the write functions of the format modules instead,
+  e.g. `RDF.Turtle.write_string/2`.
+- All errors of the serialization functions are returned resp. raised as exception
+  structs. Previously parse errors and the error for an undetectable format were
+  strings and errors of the file system on the non-streaming paths bare POSIX atoms
+  like `:enoent`, which are `File.Error` structs now in all cases. The non-bang
+  functions also return the `File.Error` of a file stream which is given to them,
+  e.g. of a `File.stream!/2` of a missing file given to `read_stream/2`, instead
+  of raising it.
+- `write_file/3` writes through a stream when the encoder prefers streaming, like
+  `write_file!/3` already did, i.e. for N-Triples and N-Quads (opt out with
+  `stream: false`). `read_file/2`, `read_file!/2`, `write_file/3` and `write_file!/3`
+  follow one rule now: the `:stream` option decides, without it the `:preferred`
+  declaration of the decoder resp. encoder.
+- The `:sort` option of the N-Triples and N-Quads encoders is no longer available
+  when writing to a stream: `write_stream/2` raises and `write_file/3` with
+  `stream: true` returns an `RDF.Serialization.UnsupportedCapabilityError`. Without
+  the `:stream` option a file is written sorted and without a stream.
+- The options of the serialization functions are validated and a failed validation
+  raises a `NimbleOptions.ValidationError`: an invalid value everywhere, an unknown
+  option on the functions of the format modules. The functions on `RDF.Serialization`
+  and `RDF`, where the format is determined at runtime, ignore the options the
+  format doesn't know. An option which is given more than once is an error, too,
+  where previously its first value was used: set an option of a keyword list with
+  `Keyword.put/3` or `Keyword.put_new/3` instead of prepending or appending it.
+- `write_stream/2` is defined on all serialization formats and raises an
+  `RDF.Serialization.UnsupportedCapabilityError` when the format doesn't support
+  streams; `read_stream/2` returns this error instead of raising a `RuntimeError`.
+  Use the new capability functions instead of `function_exported?/3`.
+- Writing data with quoted triples in a format without RDF-star support returns an
+  `RDF.Serialization.RDFStarUnsupportedError`. The check can be skipped with the
+  `rdf_star: false` option.
+- `RDF.NQuads.Encoder.statement/2` and `RDF.NQuads.Encoder.iolist_statement/2` lost
+  their `default_graph_name` argument, since the graph of the statements is set
+  by the write functions before the encoder is called
+- The line of a parse error is no longer part of the error message only, but
+  available in the `line` field of the `RDF.Serialization.ParseError`. When decoding
+  from a stream, it is the number of the stream element.
+- Exceptions which are not caused by the document are no longer returned as error
+  strings by the Turtle and TriG decoders, but raised, e.g. for an invalid `:bnode_gen`
 - `RDF.Data.Source.derive/2` was removed in favor of `RDF.Data.Source.derive/3`:
   the `opts` argument is now required (pass `[]` for the previous default).
   This was necessary because default arguments in protocol definitions are
@@ -53,6 +149,11 @@ Elixir versions < 1.16 are no longer supported.
 - the `read_file/2` functions on `RDF.Serialization` and the serialization format
   modules raised a `FunctionClauseError` when the `:stream` option was set to one of
   the stream modes `:string` or `:iodata` instead of `true`
+- `write_file!/3` of N-Triples and N-Quads ignored the `:sort` option and wrote
+  the statements unsorted, since it wrote through a stream by default
+- writing an `RDF.Dataset` in N-Triples raised a `FunctionClauseError`
+- `decode_from_stream/2` of N-Triples and N-Quads raised a `CaseClauseError` for a
+  stream element with more than one statement
 - the Turtle and TriG decoders raised a `FunctionClauseError` for a literal with the
   language tag `@prefix` or `@base`, unless it was on the first line of the document
 - `RDF.Graph.take/3` left empty descriptions behind for subjects whose statements

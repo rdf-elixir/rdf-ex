@@ -8,12 +8,12 @@ defmodule RDF.TriG do
   For more on TriG see <https://www.w3.org/TR/rdf12-trig/>.
   """
 
-  use RDF.Serialization.Format
-
-  import RDF.Sigils
-
-  @id ~I<http://www.w3.org/ns/formats/TriG>
-  @name :trig
-  @extension "trig"
-  @media_type "application/trig"
+  use RDF.Serialization.Format,
+    name: :trig,
+    label: "TriG",
+    iri: "http://www.w3.org/ns/formats/TriG",
+    media_types: ["application/trig"],
+    extensions: ["trig"],
+    structure_type: :dataset,
+    rdf_star_support: true
 end

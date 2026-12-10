@@ -526,7 +526,7 @@ defmodule RDF.TriG.DecoderTest do
 
   describe "relative IRIs" do
     test "without explicit in-doc base and no document_base option option given" do
-      assert_raise RuntimeError, fn ->
+      assert_raise RDF.Serialization.ParseError, fn ->
         TriG.Decoder.decode!(
           "<#Aaron> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <#Person> ."
         )
@@ -583,18 +583,55 @@ defmodule RDF.TriG.DecoderTest do
     end
 
     test "when a given base is itself relative" do
-      assert_raise RuntimeError, fn ->
+      assert_raise RDF.Serialization.ParseError, fn ->
         TriG.Decoder.decode!("""
         @base <foo> .
         <#Aaron> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <#Person> .
         """)
       end
 
-      assert_raise RuntimeError, fn ->
+      assert_raise RDF.Serialization.ParseError, fn ->
         TriG.Decoder.decode!(
           "{ <#Aaron> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <#Person> . }",
           base: "foo"
         )
+      end
+    end
+  end
+
+  describe "parse errors" do
+    alias RDF.Serialization.ParseError
+
+    test "of the lexer and the parser" do
+      assert TriG.Decoder.decode("<http://example.org/#S> <http://example.org/#p> ? .") ==
+               {:error,
+                %ParseError{
+                  format: RDF.TriG,
+                  line: 1,
+                  description: ~s[illegal characters "?"]
+                }}
+
+      assert {:error, %ParseError{format: RDF.TriG, line: 2, description: "syntax error" <> _}} =
+               TriG.Decoder.decode("<http://example.org/#G> {\n<http://example.org/#S> . }")
+    end
+
+    test "undefined prefixes" do
+      assert TriG.Decoder.decode("""
+             <http://example.org/#G> {
+               <http://example.org/#S> ex:p 1
+             }
+             """) ==
+               {:error,
+                %ParseError{
+                  format: RDF.TriG,
+                  line: 2,
+                  description: ~s[undefined prefix "ex"]
+                }}
+    end
+
+    test "decode!/2 raises the error" do
+      assert_raise ParseError, ~s[TriG parse error on line 1: undefined prefix "ex"], fn ->
+        TriG.Decoder.decode!("ex:S ex:p ex:O .")
       end
     end
   end

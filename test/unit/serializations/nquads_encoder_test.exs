@@ -21,16 +21,16 @@ defmodule RDF.NQuads.EncoderTest do
 
   describe "serializing a graph" do
     test "an empty graph is serialized to an empty string" do
-      assert NQuads.Encoder.encode!(Graph.new()) == ""
+      assert NQuads.write_string!(Graph.new()) == ""
     end
 
     test "graph name" do
-      assert Graph.new({EX.S1, EX.p1(), EX.O1}) |> NQuads.Encoder.encode!() ==
+      assert Graph.new({EX.S1, EX.p1(), EX.O1}) |> NQuads.write_string!() ==
                """
                <http://example.org/#S1> <http://example.org/#p1> <http://example.org/#O1> .
                """
 
-      assert Graph.new({EX.S1, EX.p1(), EX.O1}, name: EX.Graph) |> NQuads.Encoder.encode!() ==
+      assert Graph.new({EX.S1, EX.p1(), EX.O1}, name: EX.Graph) |> NQuads.write_string!() ==
                """
                <http://example.org/#S1> <http://example.org/#p1> <http://example.org/#O1> <http://example.org/#Graph> .
                """
@@ -38,20 +38,20 @@ defmodule RDF.NQuads.EncoderTest do
 
     test "default_graph_name opt" do
       assert Graph.new({EX.S1, EX.p1(), EX.O1})
-             |> NQuads.Encoder.encode!(default_graph_name: EX.Graph) ==
+             |> NQuads.write_string!(default_graph_name: EX.Graph) ==
                """
                <http://example.org/#S1> <http://example.org/#p1> <http://example.org/#O1> <http://example.org/#Graph> .
                """
 
       assert Graph.new({EX.S1, EX.p1(), EX.O1}, name: EX.Graph)
-             |> NQuads.Encoder.encode!(default_graph_name: nil) ==
+             |> NQuads.write_string!(default_graph_name: nil) ==
                """
                <http://example.org/#S1> <http://example.org/#p1> <http://example.org/#O1> .
                """
     end
 
     test "statements with IRIs only" do
-      assert NQuads.Encoder.encode!(
+      assert NQuads.write_string!(
                Graph.new([
                  {EX.S1, EX.p1(), EX.O1},
                  {EX.S1, EX.p1(), EX.O2},
@@ -68,7 +68,7 @@ defmodule RDF.NQuads.EncoderTest do
     end
 
     test "statements with literals" do
-      assert NQuads.Encoder.encode!(
+      assert NQuads.write_string!(
                Graph.new([
                  {EX.S1, EX.p1(), ~L"foo"},
                  {EX.S1, EX.p1(), ~L"foo"en},
@@ -85,7 +85,7 @@ defmodule RDF.NQuads.EncoderTest do
     end
 
     test "statements with blank nodes" do
-      assert NQuads.Encoder.encode!(
+      assert NQuads.write_string!(
                Graph.new([
                  {EX.S1, EX.p1(), RDF.bnode(1)},
                  {EX.S1, EX.p1(), RDF.bnode("foo")},
@@ -100,7 +100,7 @@ defmodule RDF.NQuads.EncoderTest do
     end
 
     test "string escaping" do
-      assert NQuads.Encoder.encode!(
+      assert NQuads.write_string!(
                Graph.new([
                  {EX.S, EX.p(), ~s["foo"\n\r"bar"]},
                  {EX.S, EX.p(), RDF.literal(~s["foo"\n\r"bar"], language: "en")}
@@ -116,12 +116,12 @@ defmodule RDF.NQuads.EncoderTest do
   test "serializing a description" do
     description = EX.S1 |> EX.p1(EX.O1)
 
-    assert NQuads.Encoder.encode!(description) ==
+    assert NQuads.write_string!(description) ==
              """
              <http://example.org/#S1> <http://example.org/#p1> <http://example.org/#O1> .
              """
 
-    assert NQuads.Encoder.encode!(description, default_graph_name: EX.Graph) ==
+    assert NQuads.write_string!(description, default_graph_name: EX.Graph) ==
              """
              <http://example.org/#S1> <http://example.org/#p1> <http://example.org/#O1> <http://example.org/#Graph> .
              """
@@ -129,11 +129,11 @@ defmodule RDF.NQuads.EncoderTest do
 
   describe "serializing a dataset" do
     test "an empty dataset is serialized to an empty string" do
-      assert NQuads.Encoder.encode!(Dataset.new()) == ""
+      assert NQuads.write_string!(Dataset.new()) == ""
     end
 
     test "statements with IRIs only" do
-      assert NQuads.Encoder.encode!(
+      assert NQuads.write_string!(
                Dataset.new([
                  {EX.S1, EX.p1(), EX.O1, EX.G},
                  {EX.S1, EX.p1(), EX.O2, EX.G},
@@ -150,7 +150,7 @@ defmodule RDF.NQuads.EncoderTest do
     end
 
     test "statements with literals" do
-      assert NQuads.Encoder.encode!(
+      assert NQuads.write_string!(
                Dataset.new([
                  {EX.S1, EX.p1(), ~L"foo", EX.G1},
                  {EX.S1, EX.p1(), ~L"foo"en, EX.G2},
@@ -167,7 +167,7 @@ defmodule RDF.NQuads.EncoderTest do
     end
 
     test "statements with blank nodes" do
-      assert NQuads.Encoder.encode!(
+      assert NQuads.write_string!(
                Dataset.new([
                  {EX.S1, EX.p1(), RDF.bnode(1)},
                  {EX.S1, EX.p1(), RDF.bnode("foo"), EX.G},
@@ -183,7 +183,7 @@ defmodule RDF.NQuads.EncoderTest do
   end
 
   test ":sort option" do
-    assert NQuads.Encoder.encode!(
+    assert NQuads.write_string!(
              Dataset.new([
                {EX.S, EX.p(), EX.O},
                {EX.S, EX.p(), EX.O, EX.G},
@@ -205,7 +205,7 @@ defmodule RDF.NQuads.EncoderTest do
              """
 
     # example from the spec RDF Dataset Canonicalization spec: https://w3c.github.io/rdf-canon/spec/#serialization
-    assert NQuads.Encoder.encode!(
+    assert NQuads.write_string!(
              Graph.new([
                {~I<http://example.com/p>, ~I<http://example.com/q>, ~B<c14n0>},
                {~I<http://example.com/p>, ~I<http://example.com/r>, ~B<c14n1>},
@@ -239,11 +239,11 @@ defmodule RDF.NQuads.EncoderTest do
       <http://example.org/#S3> <http://example.org/#p3> "foo"@en <http://example.org/#G> .
       """
 
-      assert NQuads.Encoder.stream(dataset, mode: :string)
+      assert NQuads.write_stream(dataset, mode: :string)
              |> stream_to_string() ==
                expected_result
 
-      assert NQuads.Encoder.stream(dataset, mode: :iodata)
+      assert NQuads.write_stream(dataset, mode: :iodata)
              |> stream_to_string() ==
                expected_result
     end
@@ -258,22 +258,22 @@ defmodule RDF.NQuads.EncoderTest do
       """
 
       assert Graph.new({EX.S1, EX.p1(), EX.O1})
-             |> NQuads.Encoder.stream(mode: :string)
+             |> NQuads.write_stream(mode: :string)
              |> stream_to_string() ==
                expected_unnamed_graph_result
 
       assert Graph.new({EX.S1, EX.p1(), EX.O1})
-             |> NQuads.Encoder.stream(mode: :iodata)
+             |> NQuads.write_stream(mode: :iodata)
              |> stream_to_string() ==
                expected_unnamed_graph_result
 
       assert Graph.new({EX.S1, EX.p1(), EX.O1}, name: EX.Graph)
-             |> NQuads.Encoder.stream(mode: :string)
+             |> NQuads.write_stream(mode: :string)
              |> stream_to_string() ==
                expected_named_graph_result
 
       assert Graph.new({EX.S1, EX.p1(), EX.O1}, name: EX.Graph)
-             |> NQuads.Encoder.stream(mode: :iodata)
+             |> NQuads.write_stream(mode: :iodata)
              |> stream_to_string() ==
                expected_named_graph_result
     end

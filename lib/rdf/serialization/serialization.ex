@@ -13,6 +13,7 @@ defmodule RDF.Serialization do
   """
 
   alias RDF.{Dataset, Graph}
+  alias RDF.Serialization.{Format, Options, UnknownFormatError}
 
   @type format :: module
 
@@ -126,21 +127,44 @@ defmodule RDF.Serialization do
     |> Enum.find(fun)
   end
 
+  @format_doc """
+  The format must be specified with the `format` option and a format name or the
+  `media_type` option and the media type of the format.
+  """
+
+  @file_format_doc """
+  The format can be specified with the `format` option and a format name or the
+  `media_type` option and the media type of the format. If none of these are
+  given, the format gets inferred from the extension of the given file name.
+  """
+
+  @decoder_doc """
+  Please refer to the documentation of the decoder of a RDF serialization format
+  for format-specific options. Since the format is only known at runtime here,
+  an option the decoder of the format doesn't know is ignored, while it is an
+  error on the functions of the format module. All other options must be given
+  only once.
+  """
+
+  @encoder_doc """
+  Please refer to the documentation of the encoder of a RDF serialization format
+  for format-specific options. Since the format is only known at runtime here,
+  an option the encoder of the format doesn't know is ignored, while it is an
+  error on the functions of the format module. All other options must be given
+  only once.
+  """
+
   @doc """
   Deserializes a graph or dataset from a string.
 
-  It returns an `{:ok, data}` tuple, with `data` being the deserialized graph or
-  dataset, or `{:error, reason}` if an error occurs.
+  #{@format_doc}
 
-  The format must be specified with the `format` option and a format name or the
-  `media_type` option and the media type of the format.
-
-  Please refer to the documentation of the decoder of a RDF serialization format
-  for format-specific options.
+  #{@decoder_doc}
   """
-  @spec read_string(String.t(), keyword) :: {:ok, Graph.t() | Dataset.t()} | {:error, any}
+  @spec read_string(String.t(), keyword) ::
+          {:ok, Graph.t() | Dataset.t()} | {:error, Exception.t()}
   def read_string(content, opts) do
-    with {:ok, format} <- string_format(opts) do
+    with {:ok, format, opts} <- format_with_opts(opts, :read_string) do
       format.read_string(content, opts)
     end
   end
@@ -150,35 +174,27 @@ defmodule RDF.Serialization do
 
   As opposed to `read_string/2`, it raises an exception if an error occurs.
 
-  The format must be specified with the `format` option and a format name or the
-  `media_type` option and the media type of the format.
+  #{@format_doc}
 
-  Please refer to the documentation of the decoder of a RDF serialization format
-  for format-specific options.
+  #{@decoder_doc}
   """
   @spec read_string!(String.t(), keyword) :: Graph.t() | Dataset.t()
   def read_string!(content, opts) do
-    case string_format(opts) do
-      {:ok, format} -> format.read_string!(content, opts)
-      {:error, error} -> raise error
-    end
+    {format, opts} = format_with_opts!(opts, :read_string)
+    format.read_string!(content, opts)
   end
 
   @doc """
   Deserializes a graph or dataset from a stream.
 
-  It returns an `{:ok, data}` tuple, with `data` being the deserialized graph or
-  dataset, or `{:error, reason}` if an error occurs.
+  #{@format_doc}
 
-  The format must be specified with the `format` option and a format name or the
-  `media_type` option and the media type of the format.
-
-  Please refer to the documentation of the decoder of a RDF serialization format
-  for format-specific options.
+  #{@decoder_doc}
   """
-  @spec read_stream(Enumerable.t(), keyword) :: {:ok, Graph.t() | Dataset.t()} | {:error, any}
+  @spec read_stream(Enumerable.t(), keyword) ::
+          {:ok, Graph.t() | Dataset.t()} | {:error, Exception.t()}
   def read_stream(stream, opts) do
-    with {:ok, format} <- string_format(opts) do
+    with {:ok, format, opts} <- format_with_opts(opts, :read_stream) do
       format.read_stream(stream, opts)
     end
   end
@@ -188,47 +204,32 @@ defmodule RDF.Serialization do
 
   As opposed to `read_stream/2`, it raises an exception if an error occurs.
 
-  The format must be specified with the `format` option and a format name or the
-  `media_type` option and the media type of the format.
+  #{@format_doc}
 
-  Please refer to the documentation of the decoder of a RDF serialization format
-  for format-specific options.
+  #{@decoder_doc}
   """
   @spec read_stream!(Enumerable.t(), keyword) :: Graph.t() | Dataset.t()
   def read_stream!(stream, opts) do
-    case string_format(opts) do
-      {:ok, format} -> format.read_stream!(stream, opts)
-      {:error, error} -> raise error
-    end
+    {format, opts} = format_with_opts!(opts, :read_stream)
+    format.read_stream!(stream, opts)
   end
 
   @doc """
   Deserializes a graph or dataset from a file.
 
-  It returns an `{:ok, data}` tuple, with `data` being the deserialized graph or
-  dataset, or `{:error, reason}` if an error occurs.
-
   ## Options
 
-  The format can be specified with the `format` option and a format name or the
-  `media_type` option and the media type of the format. If none of these are 
-  given, the format gets inferred from the extension of the given file name. 
+  #{@file_format_doc}
 
   Other available serialization-independent options:
 
-  - `:stream`: Allows to control whether the data is read from the file directly
-    via a stream (default: `true` when the decoder supports streaming, `false`
-    otherwise; use `stream: false` to opt-out)
-  - `:gzip`: Allows to read directly from a gzipped file (default: `false`)
-  - `:file_mode`: A list with the Elixir `File.open` modes to be used for reading
-    (default: `[:read, :utf8]`)
+  #{Options.docs(:read_file)}
 
-  Please refer to the documentation of the decoder of a RDF serialization format
-  for format-specific options.
+  #{@decoder_doc}
   """
-  @spec read_file(Path.t(), keyword) :: {:ok, Graph.t() | Dataset.t()} | {:error, any}
+  @spec read_file(Path.t(), keyword) :: {:ok, Graph.t() | Dataset.t()} | {:error, Exception.t()}
   def read_file(file, opts \\ []) do
-    with {:ok, format} <- file_format(file, opts) do
+    with {:ok, format, opts} <- format_with_opts(opts, :read_file, file) do
       format.read_file(file, opts)
     end
   end
@@ -238,188 +239,161 @@ defmodule RDF.Serialization do
 
   As opposed to `read_file/2`, it raises an exception if an error occurs.
 
-  The format can be specified with the `format` option and a format name or the
-  `media_type` option and the media type of the format. If none of these are
-  given, the format gets inferred from the extension of the given file name.
+  #{@file_format_doc}
 
   See `read_file/2` for the available format-independent options.
 
-  Please refer to the documentation of the decoder of a RDF serialization format
-  for format-specific options.
+  #{@decoder_doc}
   """
   @spec read_file!(Path.t(), keyword) :: Graph.t() | Dataset.t()
   def read_file!(file, opts \\ []) do
-    case file_format(file, opts) do
-      {:ok, format} -> format.read_file!(file, opts)
-      {:error, error} -> raise error
-    end
+    {format, opts} = format_with_opts!(opts, :read_file, file)
+    format.read_file!(file, opts)
   end
 
   @doc """
-  Serializes a RDF data structure to a string.
+  Serializes RDF data to a string.
 
+  #{Options.data_doc()}
   It returns an `{:ok, string}` tuple, with `string` being the serialized graph or
-  dataset, or `{:error, reason}` if an error occurs.
+  dataset, or `{:error, exception}` if an error occurs.
 
-  The format must be specified with the `format` option and a format name or the
-  `media_type` option and the media type of the format.
+  ## Options
 
-  Please refer to the documentation of the encoder of a RDF serialization format
-  for format-specific options.
+  #{@format_doc}
+
+  Other available serialization-independent options:
+
+  #{Options.docs(:write_string)}
+
+  #{@encoder_doc}
   """
-  @spec write_string(RDF.Data.Source.t(), keyword) :: {:ok, String.t()} | {:error, any}
+  @spec write_string(Format.write_data(), keyword) :: {:ok, String.t()} | {:error, Exception.t()}
   def write_string(data, opts) do
-    with {:ok, format} <- string_format(opts) do
+    with {:ok, format, opts} <- format_with_opts(opts, :write_string) do
       format.write_string(data, opts)
     end
   end
 
   @doc """
-  Serializes a RDF data structure to a string.
+  Serializes RDF data to a string.
 
   As opposed to `write_string/2`, it raises an exception if an error occurs.
 
-  The format must be specified with the `format` option and a format name or the
-  `media_type` option and the media type of the format.
+  #{@format_doc}
 
-  Please refer to the documentation of the encoder of a RDF serialization format
-  for format-specific options.
+  See `write_string/2` for the available format-independent options.
+
+  #{@encoder_doc}
   """
-  @spec write_string!(RDF.Data.Source.t(), keyword) :: String.t()
+  @spec write_string!(Format.write_data(), keyword) :: String.t()
   def write_string!(data, opts) do
-    case string_format(opts) do
-      {:ok, format} -> format.write_string!(data, opts)
-      {:error, error} -> raise error
-    end
+    {format, opts} = format_with_opts!(opts, :write_string)
+    format.write_string!(data, opts)
   end
 
   @doc """
-  Serializes a RDF data structure to a stream.
+  Serializes RDF data to a stream.
 
-  The format must be specified with the `format` option and a format name or the
-  `media_type` option and the media type of the format.
-
-  Please refer to the documentation of the encoder of a RDF serialization format
-  for format-specific options and what the stream emits.
-  """
-  @spec write_stream(RDF.Data.Source.t(), keyword) :: Enumerable.t()
-  def write_stream(data, opts) do
-    case string_format(opts) do
-      {:ok, format} -> format.write_stream(data, opts)
-      {:error, error} -> raise error
-    end
-  end
-
-  @doc """
-  Serializes a RDF data structure to a file.
-
-  It returns `:ok` if successful or `{:error, reason}` if an error occurs.
+  It raises an exception, if the format doesn't support streaming or the data
+  can't be serialized.
 
   ## Options
 
-  The format can be specified with the `format` option and a format name or the
-  `media_type` option and the media type of the format. If none of these are
-  given, the format gets inferred from the extension of the given file name.
+  #{@format_doc}
 
   Other available serialization-independent options:
 
-  - `:stream`: Allows to enable writing the serialized data to the file directly
-    via a stream. Possible values: `:string` or `:iodata` for writing to the file
-    with a stream of strings respective IO lists, `true` if you want to use streams,
-    but don't care for the exact method or `false` for not writing with
-    a stream (default: `false` on this function, `:iodata` on the bang version)
-  - `:gzip`: Allows to write directly to a gzipped file (default: `false`)
-  - `:force`: If not set to `true`, an error is returned (resp. raised on the bang
-    version) when the given file already exists (default: `false`)
-  - `:file_mode`: A list with the Elixir `File.open` modes to be used for writing
-    (default: `[:write, :exclusive]`)
+  #{Options.docs(:write_stream)}
 
-  Please refer to the documentation of the encoder of a RDF serialization format
-  for format-specific options.
+  #{@encoder_doc}
   """
-  @spec write_file(RDF.Data.Source.t(), Path.t(), keyword) :: :ok | {:error, any}
+  @spec write_stream(Format.write_data(), keyword) :: Enumerable.t()
+  def write_stream(data, opts) do
+    {format, opts} = format_with_opts!(opts, :write_stream)
+    format.write_stream(data, opts)
+  end
+
+  @doc """
+  Serializes RDF data to a file.
+
+  ## Options
+
+  #{@file_format_doc}
+
+  Other available serialization-independent options:
+
+  #{Options.docs(:write_file)}
+
+  #{@encoder_doc}
+  """
+  @spec write_file(Format.write_data(), Path.t(), keyword) :: :ok | {:error, Exception.t()}
   def write_file(data, path, opts \\ []) do
-    with {:ok, format} <- file_format(path, opts) do
+    with {:ok, format, opts} <- format_with_opts(opts, :write_file, path) do
       format.write_file(data, path, opts)
     end
   end
 
   @doc """
-  Serializes a RDF data structure to a file.
+  Serializes RDF data to a file.
 
   As opposed to `write_file/3`, it raises an exception if an error occurs.
 
+  #{@file_format_doc}
+
   See `write_file/3` for the available format-independent options.
 
-  Please refer to the documentation of the encoder of a RDF serialization format
-  for format-specific options.
+  #{@encoder_doc}
   """
-  @spec write_file!(RDF.Data.Source.t(), Path.t(), keyword) :: :ok
+  @spec write_file!(Format.write_data(), Path.t(), keyword) :: :ok
   def write_file!(data, path, opts \\ []) do
-    case file_format(path, opts) do
-      {:ok, format} -> format.write_file!(data, path, opts)
+    {format, opts} = format_with_opts!(opts, :write_file, path)
+    format.write_file!(data, path, opts)
+  end
+
+  defp format_with_opts(opts, function, file \\ nil)
+
+  defp format_with_opts([], _function, file) do
+    with {:ok, format} <- detect_format([], file), do: {:ok, format, []}
+  end
+
+  defp format_with_opts(opts, function, file) do
+    {detection_opts, opts} = Keyword.split(opts, [:format, :media_type])
+    Options.check_duplicates!(detection_opts)
+
+    with {:ok, format} <- detect_format(detection_opts, file) do
+      {:ok, format, format_opts(format, opts, function)}
+    end
+  end
+
+  defp format_with_opts!(opts, function, file \\ nil) do
+    case format_with_opts(opts, function, file) do
+      {:ok, format, opts} -> {format, opts}
       {:error, error} -> raise error
     end
   end
 
-  defp string_format(opts) do
+  defp format_opts(_format, [], _function), do: []
+
+  defp format_opts(format, opts, function) do
+    Options.applicable(opts, function, codec(format, function))
+  end
+
+  defp codec(format, function) when function in [:read_string, :read_stream, :read_file],
+    do: format.decoder()
+
+  defp codec(format, _), do: format.encoder()
+
+  defp detect_format(opts, file) do
+    name = Keyword.get(opts, :format)
+    media_type = Keyword.get(opts, :media_type)
+
     if format =
-         opts |> Keyword.get(:format) |> format() ||
-           opts |> Keyword.get(:media_type) |> format_by_media_type() do
+         (name && format(name)) || (media_type && format_by_media_type(media_type)) ||
+           (file && file |> Path.extname() |> format_by_extension()) do
       {:ok, format}
     else
-      {:error, "unable to detect serialization format"}
-    end
-  end
-
-  defp file_format(filename, opts) do
-    case string_format(opts) do
-      {:ok, format} -> {:ok, format}
-      _ -> format_by_file_name(filename)
-    end
-  end
-
-  defp format_by_file_name(filename) do
-    if format = filename |> Path.extname() |> format_by_extension() do
-      {:ok, format}
-    else
-      {:error, "unable to detect serialization format"}
-    end
-  end
-
-  @doc false
-  def use_file_streaming(mod, opts) do
-    case Keyword.get(opts, :stream) do
-      nil ->
-        false
-
-      false ->
-        false
-
-      stream_mode ->
-        if mod.stream_support?() do
-          stream_mode
-        else
-          raise "#{inspect(mod)} does not support streams"
-        end
-    end
-  end
-
-  @doc false
-  def use_file_streaming!(mod, opts) do
-    case Keyword.get(opts, :stream) do
-      nil ->
-        mod.stream_support?()
-
-      false ->
-        false
-
-      stream_mode ->
-        if mod.stream_support?() do
-          stream_mode
-        else
-          raise "#{inspect(mod)} does not support streams"
-        end
+      {:error, %UnknownFormatError{name: name, media_type: media_type, file: file}}
     end
   end
 end

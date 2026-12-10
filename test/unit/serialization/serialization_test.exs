@@ -3,7 +3,14 @@ defmodule RDF.SerializationTest do
 
   doctest RDF.Serialization
 
-  alias RDF.{Serialization, NTriples, Turtle}
+  alias RDF.{Serialization, NTriples}
+
+  alias RDF.Serialization.{
+    EncodingError,
+    ParseError,
+    UnknownFormatError,
+    UnsupportedCapabilityError
+  }
 
   @example_graph Graph.new([{EX.S, RDF.type(), EX.O}], prefixes: %{"" => EX})
   @example_ntriples_file "test/data/serialization_test_graph.nt"
@@ -18,6 +25,13 @@ defmodule RDF.SerializationTest do
   <#{IRI.to_string(EX.S)}> <#{IRI.to_string(RDF.type())}> <#{IRI.to_string(EX.O)}> .
   """
 
+  defmodule AnyOptionsEncoder do
+    use RDF.Serialization.Encoder, options: [*: [type: :integer]]
+
+    @impl true
+    def encode(_data, _opts \\ []), do: {:ok, ""}
+  end
+
   defp file(name), do: System.tmp_dir!() |> Path.join(name)
 
   describe "read_string/2" do
@@ -27,12 +41,12 @@ defmodule RDF.SerializationTest do
     end
 
     test "with wrong format name" do
-      assert {:error, "N-Triple scanner error" <> _} =
+      assert {:error, %ParseError{format: NTriples, line: 1}} =
                Serialization.read_string(@example_turtle_string, format: :ntriples)
     end
 
     test "with invalid format name" do
-      assert {:error, "unable to detect serialization format"} ==
+      assert {:error, %UnknownFormatError{name: :foo}} ==
                Serialization.read_string(@example_turtle_string, format: :foo)
     end
 
@@ -49,13 +63,13 @@ defmodule RDF.SerializationTest do
     end
 
     test "with wrong format name" do
-      assert_raise RuntimeError, ~r/^N-Triple scanner error.*/, fn ->
+      assert_raise ParseError, ~r/^N-Triples parse error on line 1: /, fn ->
         Serialization.read_string!(@example_turtle_string, format: :ntriples)
       end
     end
 
     test "with invalid format name" do
-      assert_raise RuntimeError, "unable to detect serialization format", fn ->
+      assert_raise UnknownFormatError, ~r/no available format for name :foo/, fn ->
         Serialization.read_string!(@example_turtle_string, format: :foo)
       end
     end
@@ -75,14 +89,14 @@ defmodule RDF.SerializationTest do
     end
 
     test "with wrong format name" do
-      assert {:error, "N-Triple scanner error" <> _} =
+      assert {:error, %ParseError{format: NTriples, line: 1}} =
                @example_turtle_string
                |> string_to_stream()
                |> Serialization.read_stream(format: :ntriples)
     end
 
     test "with invalid format name" do
-      assert {:error, "unable to detect serialization format"} ==
+      assert {:error, %UnknownFormatError{name: :foo}} ==
                Serialization.read_stream(@example_ntriples_string, format: :foo)
     end
 
@@ -103,7 +117,7 @@ defmodule RDF.SerializationTest do
     end
 
     test "with wrong format name" do
-      assert_raise RuntimeError, fn ->
+      assert_raise UnsupportedCapabilityError, fn ->
         @example_ntriples_string
         |> string_to_stream()
         |> Serialization.read_stream!(format: :turtle)
@@ -111,7 +125,7 @@ defmodule RDF.SerializationTest do
     end
 
     test "with invalid format name" do
-      assert_raise RuntimeError, "unable to detect serialization format", fn ->
+      assert_raise UnknownFormatError, ~r/no available format for name :foo/, fn ->
         Serialization.read_stream!(@example_ntriples_string, format: :foo)
       end
     end
@@ -135,7 +149,7 @@ defmodule RDF.SerializationTest do
     end
 
     test "with wrong format name" do
-      assert {:error, "N-Triple scanner error" <> _} =
+      assert {:error, %ParseError{format: NTriples, line: 1}} =
                Serialization.read_file(@example_turtle_file, format: :ntriples)
     end
 
@@ -170,7 +184,7 @@ defmodule RDF.SerializationTest do
     end
 
     test "with wrong format name" do
-      assert_raise RuntimeError, ~r/^N-Triple scanner error.*/, fn ->
+      assert_raise ParseError, ~r/^N-Triples parse error on line 1: /, fn ->
         Serialization.read_file!(@example_turtle_file, format: :ntriples)
       end
     end
@@ -203,7 +217,7 @@ defmodule RDF.SerializationTest do
                format: :foo,
                prefixes: %{"" => EX.__base_iri__()}
              ) ==
-               {:error, "unable to detect serialization format"}
+               {:error, %UnknownFormatError{name: :foo}}
     end
 
     test "with media type" do
@@ -219,7 +233,7 @@ defmodule RDF.SerializationTest do
     end
 
     test "with invalid format name" do
-      assert_raise RuntimeError, "unable to detect serialization format", fn ->
+      assert_raise UnknownFormatError, ~r/no available format for name :foo/, fn ->
         Serialization.write_string!(@example_graph,
           format: :foo,
           prefixes: %{"" => EX.__base_iri__()}
@@ -243,7 +257,7 @@ defmodule RDF.SerializationTest do
     end
 
     test "with invalid format name" do
-      assert_raise RuntimeError, "unable to detect serialization format", fn ->
+      assert_raise UnknownFormatError, ~r/no available format for name :foo/, fn ->
         Serialization.write_stream(@example_graph, format: :foo)
       end
     end
@@ -283,7 +297,7 @@ defmodule RDF.SerializationTest do
       file = file("non_existing_dir/write_file_test.ttl")
 
       assert Serialization.write_file(@example_graph, file, format: :turtle) ==
-               {:error, :enoent}
+               {:error, %File.Error{reason: :enoent, action: "write to file", path: file}}
 
       refute File.exists?(file)
     end
@@ -293,7 +307,7 @@ defmodule RDF.SerializationTest do
       File.write!(file, "")
 
       assert Serialization.write_file(@example_graph, file, format: :turtle) ==
-               {:error, :eexist}
+               {:error, %File.Error{reason: :eexist, action: "write to file", path: file}}
 
       assert File.read!(file) == ""
       File.rm(file)
@@ -348,7 +362,7 @@ defmodule RDF.SerializationTest do
     # first ensure that :gzip is not ignored on both read and write which would lead to a false positive
     file = file("gzip_test.gz")
     Serialization.write_file!(@example_graph, file, format: :turtle, gzip: true, force: true)
-    assert_raise RuntimeError, fn -> Serialization.read_file!(file, format: :turtle) end
+    assert_raise EncodingError, fn -> Serialization.read_file!(file, format: :turtle) end
 
     Serialization.write_file!(@example_graph, file,
       format: :ntriples,
@@ -359,7 +373,7 @@ defmodule RDF.SerializationTest do
 
     expected_error =
       if Version.match?(System.version(), ">= 1.17.0") do
-        IO.StreamError
+        EncodingError
       else
         UndefinedFunctionError
       end
@@ -423,53 +437,108 @@ defmodule RDF.SerializationTest do
              Graph.clear_metadata(@example_graph)
   end
 
-  describe "use_file_streaming/2" do
-    test "without opts" do
-      refute Serialization.use_file_streaming(NTriples.Decoder, [])
-      refute Serialization.use_file_streaming(NTriples.Encoder, [])
-      refute Serialization.use_file_streaming(Turtle.Decoder, [])
-      refute Serialization.use_file_streaming(Turtle.Encoder, [])
+  describe "format detection errors" do
+    test "without a format" do
+      assert Serialization.read_string(@example_turtle_string, []) ==
+               {:error, %UnknownFormatError{}}
+
+      assert_raise UnknownFormatError,
+                   "unable to detect serialization format: no format specified",
+                   fn -> Serialization.write_string!(@example_graph, []) end
     end
 
-    test "when stream: true and format does support streams" do
-      assert Serialization.use_file_streaming(NTriples.Decoder, stream: :iolist)
-      assert Serialization.use_file_streaming(NTriples.Encoder, stream: :string)
+    test "with an unknown media type" do
+      assert Serialization.read_string(@example_turtle_string, media_type: "text/foo") ==
+               {:error, %UnknownFormatError{media_type: "text/foo"}}
     end
 
-    test "when stream: true and format does not support streams" do
-      assert_raise RuntimeError, "RDF.Turtle.Decoder does not support streams", fn ->
-        Serialization.use_file_streaming(Turtle.Decoder, stream: true)
-      end
+    test "with an unknown file extension" do
+      assert Serialization.read_file("foo.bar") ==
+               {:error, %UnknownFormatError{file: "foo.bar"}}
 
-      assert_raise RuntimeError, "RDF.Turtle.Encoder does not support streams", fn ->
-        Serialization.use_file_streaming(Turtle.Encoder, stream: true)
-      end
+      assert Serialization.write_file(@example_graph, "foo.bar", format: :foo) ==
+               {:error, %UnknownFormatError{name: :foo, file: "foo.bar"}}
+
+      assert_raise UnknownFormatError,
+                   ~s[unable to detect serialization format: no available format for file name "foo.bar"],
+                   fn -> Serialization.read_file!("foo.bar") end
     end
   end
 
-  describe "use_file_streaming!/2" do
-    test "without opts" do
-      assert Serialization.use_file_streaming!(NTriples.Decoder, [])
-      assert Serialization.use_file_streaming!(NTriples.Encoder, [])
-      refute Serialization.use_file_streaming!(Turtle.Decoder, [])
-      refute Serialization.use_file_streaming!(Turtle.Encoder, [])
+  describe "options" do
+    test "the options for the format detection are not passed to the format" do
+      assert Serialization.read_string(@example_ntriples_string,
+               format: :ntriples,
+               media_type: "application/n-triples"
+             ) == {:ok, Graph.clear_metadata(@example_graph)}
     end
 
-    test "when stream: true and format does support streams" do
-      assert Serialization.use_file_streaming!(NTriples.Decoder, stream: true) == true
-      assert Serialization.use_file_streaming!(NTriples.Encoder, stream: true) == true
-      assert Serialization.use_file_streaming!(NTriples.Encoder, stream: :iodata) == :iodata
-      assert Serialization.use_file_streaming!(NTriples.Encoder, stream: :string) == :string
+    test "an option for the format detection raises, when it is given more than once" do
+      assert_raise NimbleOptions.ValidationError, ~r/^duplicate options \[:format\]: /, fn ->
+        Serialization.read_string(@example_ntriples_string, format: :ntriples, format: :turtle)
+      end
+
+      assert_raise NimbleOptions.ValidationError, ~r/^duplicate options \[:media_type\]: /, fn ->
+        Serialization.write_string!(@example_graph,
+          media_type: "text/turtle",
+          indent: 2,
+          media_type: "text/turtle"
+        )
+      end
+
+      assert_raise NimbleOptions.ValidationError, ~r/^duplicate options \[:format\]: /, fn ->
+        Serialization.read_file(@example_turtle_file, format: :turtle, format: :turtle)
+      end
+
+      # also when no format can be detected
+      assert_raise NimbleOptions.ValidationError, ~r/^duplicate options \[:format\]: /, fn ->
+        Serialization.read_string(@example_ntriples_string, format: :unknown, format: :ntriples)
+      end
     end
 
-    test "when stream: true and format does not support streams" do
-      assert_raise RuntimeError, "RDF.Turtle.Decoder does not support streams", fn ->
-        Serialization.use_file_streaming!(Turtle.Decoder, stream: true)
+    test "options the format doesn't know are ignored" do
+      assert Serialization.read_string(@example_ntriples_string,
+               format: :ntriples,
+               base_iri: "http://example.com/"
+             ) == {:ok, Graph.clear_metadata(@example_graph)}
+
+      assert Serialization.write_string(@example_graph, format: :ntriples, prefix: [ex: EX]) ==
+               {:ok, @example_ntriples_string}
+
+      assert_raise NimbleOptions.ValidationError, ~r/unknown options \[:prefix\]/, fn ->
+        NTriples.write_string(@example_graph, prefix: [ex: EX])
+      end
+    end
+
+    test "all options are kept for a codec which declares its options for any key" do
+      opts = [vendor: 3, indent: 2]
+
+      assert Serialization.Options.applicable(opts, :write_string, AnyOptionsEncoder) == opts
+
+      assert Serialization.Options.applicable(opts, :write_string, RDF.Turtle.Encoder) ==
+               [indent: 2]
+    end
+
+    test "an option the format knows raises, when it is given more than once" do
+      assert_raise NimbleOptions.ValidationError, ~r/^duplicate options \[:indent\]: /, fn ->
+        Serialization.write_string(@example_graph, format: :turtle, indent: 2, indent: 4)
       end
 
-      assert_raise RuntimeError, "RDF.Turtle.Encoder does not support streams", fn ->
-        Serialization.use_file_streaming!(Turtle.Encoder, stream: true)
+      assert Serialization.write_string(@example_graph, format: :ntriples, indent: 2, indent: 4) ==
+               {:ok, @example_ntriples_string}
+    end
+
+    test "invalid values of the options the format knows raise" do
+      assert_raise NimbleOptions.ValidationError, ~r/invalid value for :indent option/, fn ->
+        Serialization.write_string(@example_graph, format: :turtle, indent: "two")
       end
+
+      assert_raise NimbleOptions.ValidationError, ~r/invalid value for :gzip option/, fn ->
+        Serialization.read_file(@example_turtle_file, gzip: "yes")
+      end
+
+      assert Serialization.write_string(@example_graph, format: :ntriples, indent: "two") ==
+               {:ok, @example_ntriples_string}
     end
   end
 end

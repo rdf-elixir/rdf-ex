@@ -16,12 +16,13 @@ defmodule RDF.NTriples do
   see <https://www.w3.org/TR/n-triples/>
   """
 
-  use RDF.Serialization.Format
-
-  import RDF.Sigils
-
-  @id ~I<http://www.w3.org/ns/formats/N-Triples>
-  @name :ntriples
-  @extension "nt"
-  @media_type "application/n-triples"
+  use RDF.Serialization.Format,
+    name: :ntriples,
+    name_aliases: ["n-triples"],
+    label: "N-Triples",
+    iri: "http://www.w3.org/ns/formats/N-Triples",
+    media_types: ["application/n-triples"],
+    extensions: ["nt"],
+    structure_type: :graph,
+    rdf_star_support: true
 end

@@ -808,14 +808,14 @@ defmodule RDF.TriG.EncoderTest do
   test "serializing a graph" do
     graph = EX.S |> EX.p(EX.O) |> RDF.graph()
 
-    assert TriG.Encoder.encode!(graph) ==
+    assert TriG.write_string!(graph) ==
              graph |> Dataset.new() |> TriG.Encoder.encode!()
   end
 
   test "serializing a description" do
     description = EX.S |> EX.p(EX.O)
 
-    assert TriG.Encoder.encode!(description) ==
+    assert TriG.write_string!(description) ==
              description |> Dataset.new() |> TriG.Encoder.encode!()
   end
 

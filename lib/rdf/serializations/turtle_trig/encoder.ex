@@ -25,20 +25,127 @@ defmodule RDF.TurtleTriG.Encoder do
   @rdf_type RDF.Utils.Bootstrapping.rdf_iri("type")
   @rdf_nil RDF.Utils.Bootstrapping.rdf_iri("nil")
 
-  def options_doc do
-    """
-    - `:directive_style`: Specifies the style of directives to be used in the document.
-      Possible values are `:turtle` and `:sparql` (default: `:turtle`).
-    - `:implicit_base`: This boolean flag allows to use a base URI to get relative IRIs
+  @base_type [
+    type: {:or, [:string, :atom, {:struct, IRI}, {:struct, URI}]},
+    type_doc: "`t:RDF.IRI.coercible/0`"
+  ]
+
+  @turtle_options [
+    content: [
+      type: :any,
+      doc: """
+      Allows specifying the content and structure of the Turtle document
+      to be rendered and defining which parts should be generated in which order.
+      This option accepts lists of the values `:base`, `:prefixes`, and `:triples`.
+      You can also use `:directives` to specify `[:base, :prefixes]` as a group.
+      Additionally, arbitrary strings can be included at desired positions to customize
+      the document.
+
+          RDF.Turtle.write_string(graph, content: [
+            "# === HEADER ===",
+            :directives,
+            "\\n# === TRIPLES ===",
+            :triples
+          ])
+      """
+    ],
+    prefixes: [
+      type: :any,
+      doc: """
+      Allows to specify the prefixes to be used as a `RDF.PrefixMap` or anything
+      from which a `RDF.PrefixMap` can be created with `RDF.PrefixMap.new/1`.
+      If not specified the ones from the given graph are used or if these are also not
+      present the `RDF.default_prefixes/0`. If you explicitly want to omit the prefixes
+      use `[]` as a value.
+      """
+    ],
+    base:
+      @base_type ++
+        [
+          doc: """
+          Allows to specify the base URI to be used for a `@base` directive.
+          If not specified the one from the given graph is used or if there is also none
+          specified for the graph the `RDF.default_base_iri/0`.
+          """
+        ]
+  ]
+
+  @trig_options [
+    content: [
+      type: :any,
+      doc: """
+      Allows specifying the content and structure of the TriG document
+      to be rendered and defining which parts should be generated in which order.
+      This option accepts lists of the values `:base`, `:prefixes`, `:default_graph` and `:named_graphs`.
+      You can also use `:directives` to specify `[:base, :prefixes]` and `:graphs`
+      to specify `[:default_graph, :named_graphs]` as a group.
+      Additionally, arbitrary strings can be included at desired positions to customize
+      the document.
+
+          RDF.TriG.write_string(dataset, content: [
+            "# === HEADER ===\\n\\n",
+            :directives,
+            "\\n# === NAMED GRAPHS ===\\n\\n",
+            :named_graphs
+            "\\n# === DEFAULT GRAPH ===\\n\\n",
+            :default_graph
+          ])
+      """
+    ],
+    prefixes: [
+      type: :any,
+      doc: """
+      Allows to specify the prefixes to be used as a `RDF.PrefixMap` or
+      anything from which a `RDF.PrefixMap` can be created with `RDF.PrefixMap.new/1`.
+      If not specified the prefixes from all the graphs of the given dataset are used
+      or if these are also not present the `RDF.default_prefixes/0`.
+      """
+    ],
+    base:
+      @base_type ++
+        [
+          doc: """
+          Allows to specify the base URI to be used for a `@base` directive.
+          If not specified the `RDF.default_base_iri/0` is used.
+          """
+        ]
+  ]
+
+  @shared_options [
+    base_iri: @base_type ++ [doc: "An alias for `:base`."],
+    directive_style: [
+      type: {:in, [:turtle, :sparql]},
+      type_doc: "`:turtle` | `:sparql`",
+      doc: """
+      Specifies the style of directives to be used in the document.
+      The default is `:turtle`.
+      """
+    ],
+    implicit_base: [
+      type: {:or, [:boolean, nil]},
+      type_doc: "`t:boolean/0`",
+      doc: """
+      This boolean flag allows to use a base URI to get relative IRIs
       without embedding it explicitly in the content with a `@base` directive, so that
       the URIs will be resolved according to the remaining strategy specified in
-      section 5.1 of [RFC3986](https://www.ietf.org/rfc/rfc3986.txt) (default: `false`).
-    - `:base_description`: Allows to provide a description of the resource denoted by
+      section 5.1 of [RFC3986](https://www.ietf.org/rfc/rfc3986.txt). The default is `false`.
+      """
+    ],
+    base_description: [
+      type: :any,
+      doc: """
+      Allows to provide a description of the resource denoted by
       the base URI. This option is especially useful when the base URI is actually not
       specified, e.g. in the common use case of wanting to describe the document
       itself, which should be denoted by the URL where it is hosted as the implicit base
       URI.
-    - `:line_prefix`: Allows to specify a function returning prefixes for the encoded lines.
+      """
+    ],
+    line_prefix: [
+      type: {:or, [{:fun, 3}, nil]},
+      type_doc: "`(type, value, graph_name -> t:iodata/0)`",
+      doc: """
+      Allows to specify a function returning prefixes for the encoded lines.
       When this function is defined, the `:single_triple_lines` option is implicitly set, so
       that each line encodes at most one triple.
       The function receives three arguments:
@@ -50,22 +157,48 @@ defmodule RDF.TurtleTriG.Encoder do
           - for `:graph`: the name of the graph, opened in this line
           - for `:closing`: a value specifying which element is closed in this line
       3. `graph_name` - the name of graph (in Turtle this is always `nil`)
-    - `:single_triple_lines`: When set to `true` each line encodes at most one triple, i.e.
-       no object lists with multiple objects are used and no Turtle list encodings are used.
-       This option is in of itself is not very useful. It is set implicitly when defining
-       a `:line_prefix` function which depends on this mode to produce useful results.
-    - `:typed_standalone_lists`: When set to `true`, a list which is not referenced and
+      """
+    ],
+    single_triple_lines: [
+      type: {:or, [:boolean, nil]},
+      type_doc: "`t:boolean/0`",
+      doc: """
+      When set to `true` each line encodes at most one triple, i.e.
+      no object lists with multiple objects are used and no Turtle list encodings are used.
+      This option is in of itself is not very useful. It is set implicitly when defining
+      a `:line_prefix` function which depends on this mode to produce useful results.
+      """
+    ],
+    typed_standalone_lists: [
+      type: :boolean,
+      doc: """
+      When set to `true`, a list which is not referenced and
       has no other statements about its head is encoded as a collection with an added
       `rdf:type rdf:List` statement (`(1 2 3) a rdf:List .`), since a statement can't
       consist of a collection only. Note that the encoded data then contains a statement
       which the given data doesn't contain. By default, such a list is encoded without
       an additional statement as a blank node property list with the rest of the list
-      as a collection (`[ rdf:first 1 ; rdf:rest (2 3) ] .`) (default: `false`).
-    - `:indent`: Allows to specify the number of spaces the output should be indented.
-    - `:indent_width`: Allows to specify the number of spaces that should be used for
-      indentations (default: 4).
-    - `:pn_local_validation`: This option controls how IRIs are validated the check
-       whether they can encoded as a prefixed name. Available settings are:
+      as a collection (`[ rdf:first 1 ; rdf:rest (2 3) ] .`). The default is `false`.
+      """
+    ],
+    indent: [
+      type: {:or, [:non_neg_integer, nil]},
+      type_doc: "`t:non_neg_integer/0`",
+      doc: "Allows to specify the number of spaces the output should be indented."
+    ],
+    indent_width: [
+      type: :non_neg_integer,
+      doc: """
+      Allows to specify the number of spaces that should be used for indentations.
+      The default is 4.
+      """
+    ],
+    pn_local_validation: [
+      type: {:in, [:fast, :none]},
+      type_doc: "`:fast` | `:none`",
+      doc: """
+      This option controls how IRIs are validated the check
+      whether they can encoded as a prefixed name. Available settings are:
       - `:fast` (default): Provides a quick and efficient validation that covers most
         common cases. It does not handle every possible valid scenario, focusing instead
         on typical structures encountered in prefixed names.
@@ -75,26 +208,33 @@ defmodule RDF.TurtleTriG.Encoder do
       - Note: Currently, a `:strict` mode, which would provide comprehensive validation
         conforming strictly to the Turtle specification, is not implemented.
         Contributions for implementing this mode are welcome.
-    - `:rdf_star`: Allows to skip a RDF-star related preprocessing step. This can be
-       used to improve performance a little bit when you know the encoded data doesn't
-       include any RDF-star statements. Defaults to the returned value of `RDF.star?/0`.
-    """
-  end
-
-  def format_label(:turtle), do: "Turtle"
-  def format_label(:trig), do: "TriG"
+      """
+    ],
+    rdf_star: [
+      type: :boolean,
+      doc: """
+      Allows to skip a RDF-star related preprocessing step. This can be
+      used to improve performance a little bit when you know the encoded data doesn't
+      include any RDF-star statements. Defaults to the returned value of `RDF.star?/0`.
+      """
+    ]
+  ]
 
   @type format :: :turtle | :trig
 
-  @spec encode(Dataset.t() | Graph.t() | Description.t(), format, keyword) ::
-          {:ok, String.t()} | {:error, any}
+  @doc """
+  The options of the Turtle resp. TriG encoder as a `NimbleOptions` schema.
+  """
+  @spec options(format) :: keyword
+  def options(:turtle), do: @turtle_options ++ @shared_options
+  def options(:trig), do: @trig_options ++ @shared_options
+
+  defp label(:turtle), do: RDF.Turtle.label()
+  defp label(:trig), do: RDF.TriG.label()
+
+  @spec encode(Graph.t() | Dataset.t(), format, keyword) ::
+          {:ok, String.t()} | {:error, Exception.t()}
   def encode(data, format, opts \\ [])
-
-  def encode(%Description{} = description, format, opts),
-    do: description |> Graph.new() |> encode(format, opts)
-
-  def encode(%Graph{} = graph, :trig, opts),
-    do: graph |> Dataset.new() |> encode(:trig, opts)
 
   def encode(data, format, opts) do
     state = State.new(format, data, opts)
@@ -153,7 +293,7 @@ defmodule RDF.TurtleTriG.Encoder do
   defp compile(string, _, _, _) when is_binary(string), do: string
 
   defp compile(element, format, _, _) do
-    raise "unknown #{format_label(format)} document element: #{inspect(element)}"
+    raise "unknown #{label(format)} document element: #{inspect(element)}"
   end
 
   defp base_directive(nil, _, _), do: []
