@@ -55,8 +55,8 @@ defmodule RDF.Serialization.ParseHelper do
   def boolean(~c"false"), do: false
 
   def to_langtag({:langtag, _line, value}), do: value
-  def to_langtag({:"@prefix", 1}), do: "prefix"
-  def to_langtag({:"@base", 1}), do: "base"
+  def to_langtag({:"@prefix", _line}), do: "prefix"
+  def to_langtag({:"@base", _line}), do: "base"
 
   def bnode_str(~c"_:" ++ value), do: List.to_string(value)
   def langtag_str(~c"@" ++ value), do: List.to_string(value)

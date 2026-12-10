@@ -293,6 +293,15 @@ defmodule RDF.Turtle.DecoderTest do
       assert Turtle.Decoder.decode!("""
              <http://example.org/#S> <http://example.org/#p> "foo"@base .
              """) == Graph.new({EX.S, EX.p(), RDF.literal("foo", language: "base")})
+
+      assert Turtle.Decoder.decode!("""
+             <http://example.org/#S>
+               <http://example.org/#p> "foo"@prefix, "foo"@base .
+             """) ==
+               Graph.new(
+                 {EX.S, EX.p(),
+                  [RDF.literal("foo", language: "prefix"), RDF.literal("foo", language: "base")]}
+               )
     end
   end
 

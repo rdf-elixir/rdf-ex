@@ -53,6 +53,8 @@ Elixir versions < 1.16 are no longer supported.
 - the `read_file/2` functions on `RDF.Serialization` and the serialization format
   modules raised a `FunctionClauseError` when the `:stream` option was set to one of
   the stream modes `:string` or `:iodata` instead of `true`
+- the Turtle and TriG decoders raised a `FunctionClauseError` for a literal with the
+  language tag `@prefix` or `@base`, unless it was on the first line of the document
 - `RDF.Graph.take/3` left empty descriptions behind for subjects whose statements
   were all removed by the `properties` limitation, which broke `RDF.Graph.equal?/2`
   and made the Turtle/TriG encoder raise a `RDF.Graph.EmptyDescriptionError`

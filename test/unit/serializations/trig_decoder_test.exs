@@ -387,6 +387,15 @@ defmodule RDF.TriG.DecoderTest do
       assert TriG.Decoder.decode!("""
              <http://example.org/#S> <http://example.org/#p> "foo"@base .
              """) == Dataset.new({EX.S, EX.p(), RDF.literal("foo", language: "base")})
+
+      assert TriG.Decoder.decode!("""
+             <http://example.org/#S>
+               <http://example.org/#p> "foo"@prefix, "foo"@base .
+             """) ==
+               Dataset.new(
+                 {EX.S, EX.p(),
+                  [RDF.literal("foo", language: "prefix"), RDF.literal("foo", language: "base")]}
+               )
     end
   end
 
