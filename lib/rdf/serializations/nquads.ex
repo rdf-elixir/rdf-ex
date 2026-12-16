@@ -14,10 +14,10 @@ defmodule RDF.NQuads do
 
   use RDF.Serialization.Format,
     name: :nquads,
-    name_aliases: ["n-quads"],
+    name_aliases: ["n-quads", "nq"],
     label: "N-Quads",
     iri: "http://www.w3.org/ns/formats/N-Quads",
-    media_types: ["application/n-quads"],
+    media_types: ["application/n-quads", "text/x-nquads"],
     extensions: ["nq"],
     structure_type: :dataset,
     rdf_star_support: true

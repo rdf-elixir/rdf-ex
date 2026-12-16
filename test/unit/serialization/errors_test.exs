@@ -39,14 +39,19 @@ defmodule RDF.Serialization.ErrorsTest do
     assert Exception.message(%UnknownFormatError{name: :foo}) ==
              "unable to detect serialization format: no available format for name :foo"
 
+    assert Exception.message(%UnknownFormatError{iri: RDF.iri("http://example.com/foo")}) ==
+             "unable to detect serialization format: no available format for IRI ~I<http://example.com/foo>"
+
     assert Exception.message(%UnknownFormatError{
              name: "foo",
              media_type: "text/foo",
              extension: "foo",
+             iri: "http://example.com/foo",
              file: "bar.foo"
            }) ==
              "unable to detect serialization format: no available format for " <>
-               ~s[name "foo", media type "text/foo", extension "foo", file name "bar.foo"]
+               ~s[name "foo", media type "text/foo", extension "foo", ] <>
+               ~s[IRI "http://example.com/foo", file name "bar.foo"]
   end
 
   test "UnsupportedCapabilityError" do

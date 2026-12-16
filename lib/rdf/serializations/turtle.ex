@@ -10,9 +10,10 @@ defmodule RDF.Turtle do
 
   use RDF.Serialization.Format,
     name: :turtle,
+    name_aliases: ["ttl"],
     label: "Turtle",
     iri: "http://www.w3.org/ns/formats/Turtle",
-    media_types: ["text/turtle"],
+    media_types: ["text/turtle", "application/x-turtle"],
     extensions: ["ttl"],
     structure_type: :graph,
     rdf_star_support: true

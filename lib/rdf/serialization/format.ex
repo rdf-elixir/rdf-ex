@@ -3,12 +3,13 @@ defmodule RDF.Serialization.Format do
     name: [
       type: :atom,
       required: true,
-      doc: "The name atom of the format, e.g. `:turtle`."
+      doc: "The name atom of the format in lowercase, e.g. `:turtle`."
     ],
     name_aliases: [
       type: {:list, :string},
       default: [],
-      doc: "Further names the format is commonly known by, e.g. `[\"n-triples\"]`."
+      doc:
+        "Further names the format is commonly known by, in lowercase, e.g. `[\"n-triples\", \"nt\"]`."
     ],
     label: [
       type: :string,
@@ -26,12 +27,16 @@ defmodule RDF.Serialization.Format do
     media_types: [
       type: {:list, :string},
       default: [],
-      doc: "The media types of the format, the canonical one first."
+      doc: """
+      The media types of the format, the canonical one first, each as
+      `type/subtype` in lowercase and without parameters.
+      """
     ],
     extensions: [
       type: {:list, :string},
       default: [],
-      doc: "The file extensions of the format without the dot, the usual one first."
+      doc:
+        "The file extensions of the format in lowercase and without the dot, the usual one first."
     ],
     structure_type: [
       type: {:in, [:graph, :dataset]},
@@ -105,6 +110,11 @@ defmodule RDF.Serialization.Format do
   format and answer the use of a missing capability with an
   `RDF.Serialization.UnsupportedCapabilityError`.
 
+  The functions of the format module work right away. For the generic
+  functions of `RDF.Serialization` and `RDF`, which find a format by its name,
+  media type or file extension, the format has to be made known with the
+  `:additional_formats` configuration, see `RDF.Serialization`.
+
   ## Options
 
   #{NimbleOptions.docs(@use_options)}
@@ -126,12 +136,16 @@ defmodule RDF.Serialization.Format do
   @type write_data :: RDF.Data.Source.t() | Enumerable.t(RDF.Statement.t())
 
   @doc """
-  The name atom of the serialization format.
+  The name atom of the serialization format, in lowercase.
+
+  `RDF.Serialization.format/1` compares the name it is given in lowercase with
+  this name and the `c:name_aliases/0` as they are. The options of `use` are
+  checked for this form; an implementation by hand has to return it itself.
   """
   @callback name :: atom
 
   @doc """
-  Further names the serialization format is commonly known by.
+  Further names the serialization format is commonly known by, in lowercase like the `c:name/0`.
   """
   @callback name_aliases :: [String.t()]
 
@@ -147,6 +161,9 @@ defmodule RDF.Serialization.Format do
 
   @doc """
   The media types of the serialization format, the canonical one first.
+
+  Each is a `type/subtype` in lowercase and without parameters, the form
+  `RDF.Serialization.format_by_media_type/1` compares with, see `c:name/0`.
   """
   @callback media_types :: [String.t()]
 
@@ -157,6 +174,9 @@ defmodule RDF.Serialization.Format do
 
   @doc """
   The file extensions of the serialization format, the usual one first.
+
+  Each is in lowercase and without the dot, the form
+  `RDF.Serialization.format_by_extension/1` compares with, see `c:name/0`.
   """
   @callback extensions :: [String.t()]
 
@@ -231,6 +251,12 @@ defmodule RDF.Serialization.Format do
               "invalid value for :name option: expected a name atom, got: #{inspect(name)}"
     end
 
+    if not lowercase?(Atom.to_string(name)) do
+      raise ArgumentError,
+            "invalid options for `use #{inspect(__MODULE__)}` in #{inspect(module)}: " <>
+              "invalid value for :name option: expected a name in lowercase, got: #{inspect(name)}"
+    end
+
     check_list!(opts, :media_types, module)
     check_list!(opts, :extensions, module)
     check_list!(opts, :name_aliases, module)
@@ -256,10 +282,29 @@ defmodule RDF.Serialization.Format do
               "invalid options for `use #{inspect(__MODULE__)}` in #{inspect(module)}: " <>
                 "the :extensions are given without the dot, got: #{inspect(values)}"
 
+      value = Enum.find(values, &(not normal_form?(key, &1))) ->
+        raise ArgumentError,
+              "invalid options for `use #{inspect(__MODULE__)}` in #{inspect(module)}: " <>
+                "the #{inspect(key)} are given #{normal_form(key)}, got: #{inspect(value)}"
+
       true ->
         :ok
     end
   end
+
+  # The lookups of `RDF.Serialization` normalize what they are given and compare it with the
+  # declared values as they are, so a value which is not in this form would never be found.
+  @media_type ~r/\A[a-z0-9!#$%&'*+.^_`|~-]+\/[a-z0-9!#$%&'*+.^_`|~-]+\z/
+
+  defp normal_form?(:media_types, value), do: value =~ @media_type
+
+  defp normal_form?(_key, value),
+    do: value != "" and lowercase?(value) and value == String.trim(value)
+
+  defp normal_form(:media_types), do: "as type/subtype in lowercase and without parameters"
+  defp normal_form(_key), do: "in lowercase, non-empty and without whitespace around them"
+
+  defp lowercase?(string), do: string == String.downcase(string, :ascii)
 
   # Whether the modules of the decoder and the encoder exist, can't be checked when the format
   # is compiled, which must be possible before them. So it is checked afterwards.

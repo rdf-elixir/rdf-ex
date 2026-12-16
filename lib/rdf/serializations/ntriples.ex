@@ -18,7 +18,7 @@ defmodule RDF.NTriples do
 
   use RDF.Serialization.Format,
     name: :ntriples,
-    name_aliases: ["n-triples"],
+    name_aliases: ["n-triples", "nt"],
     label: "N-Triples",
     iri: "http://www.w3.org/ns/formats/N-Triples",
     media_types: ["application/n-triples"],

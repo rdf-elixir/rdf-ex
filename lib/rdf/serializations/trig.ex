@@ -12,7 +12,7 @@ defmodule RDF.TriG do
     name: :trig,
     label: "TriG",
     iri: "http://www.w3.org/ns/formats/TriG",
-    media_types: ["application/trig"],
+    media_types: ["application/trig", "application/x-trig"],
     extensions: ["trig"],
     structure_type: :dataset,
     rdf_star_support: true

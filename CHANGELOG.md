@@ -56,6 +56,33 @@ Elixir versions < 1.16 are no longer supported.
   and `RDF.Serialization.EncodingError`
 - The options of the built-in decoders and encoders are declared as `NimbleOptions`
   schemas, which are available with `options/0` on the decoder and encoder modules
+- The lookups of serialization formats on `RDF.Serialization`, and with them the
+  `:format` and `:media_type` options of the read and write functions on
+  `RDF.Serialization` and `RDF`, find a format by all of its names, media types and
+  file extensions:
+  - `format/1` also by the name aliases of a format, e.g. `"ttl"`, `"n-triples"`, `"nt"`
+    or `"nq"`, and without regard to case, so that the official names like `"N-Triples"`
+    are found, too
+  - `format_by_media_type/1` also by the further media types of a format, which are
+    `application/x-turtle`, `application/x-trig` and `text/x-nquads` for the built-in
+    formats, without regard to case and ignoring the parameters of the media type,
+    e.g. of `"text/turtle; charset=utf-8"`
+  - `format_by_extension/1` without regard to case
+- `RDF.Serialization.format_by_iri/1` to get a serialization format by its IRI
+- `RDF.Serialization.format!/1`, `RDF.Serialization.format_by_media_type!/1`,
+  `RDF.Serialization.format_by_extension!/1` and `RDF.Serialization.format_by_iri!/1`,
+  which raise an `RDF.Serialization.UnknownFormatError` when no format is found
+- Filters on `RDF.Serialization.formats/1` and `RDF.Serialization.available_formats/1`
+  to get the available formats with certain properties, e.g.
+  `RDF.Serialization.formats(structure_type: :dataset, write_stream: true)`
+- `RDF.Serialization.declared_formats/0` with all serialization formats known to RDF.ex,
+  whether they are available or not
+- `RDF.Serialization.media_types/0` and `RDF.Serialization.extensions/0` with the media
+  types and file extensions of all available formats
+- The compile-time configuration `:additional_formats` of the `:rdf` application, with
+  which an application makes serialization formats of its own known to `RDF.Serialization`,
+  so that they are found by the lookups and the generic read and write functions:
+  `config :rdf, additional_formats: [MyApp.MyFormat]`
 
 ### Changed
 
@@ -75,6 +102,18 @@ Elixir versions < 1.16 are no longer supported.
       end
 
 - `id/0` on the serialization formats was renamed to `iri/0`
+- `RDF.Serialization.formats/0` returns the available formats only, like
+  `RDF.Serialization.available_formats/0`; the formats known to RDF.ex, whether
+  available or not, are returned by the new `RDF.Serialization.declared_formats/0`.
+  The formats of RDF.ex come first in these lists now, before the ones of other packages.
+- A `:format` or `:media_type` option of the read and write functions on `RDF.Serialization`
+  and `RDF` which doesn't resolve to an available format is an
+  `RDF.Serialization.UnknownFormatError`. Previously the functions for files fell back
+  to the extension of the file name in this case, so that e.g.
+  `RDF.write_file(graph, "out.ttl", format: :nquad)` wrote a Turtle file.
+- The name, name aliases, media types and extensions of a serialization format have
+  to be declared in lowercase, and the media types without parameters, which is checked
+  at compile-time for the options of `use RDF.Serialization.Format`
 - Decoders and encoders declare whether they support streaming with the `:streaming`
   option of `use RDF.Serialization.Decoder` resp. `use RDF.Serialization.Encoder`
   (`false`, `:supported` or `:preferred`) instead of this being derived from the
@@ -151,6 +190,14 @@ Elixir versions < 1.16 are no longer supported.
   the stream modes `:string` or `:iodata` instead of `true`
 - `write_file!/3` of N-Triples and N-Quads ignored the `:sort` option and wrote
   the statements unsorted, since it wrote through a stream by default
+- `RDF.Serialization.format/1` returned `nil` for the name of a format given as a string
+  as long as the module of the format wasn't loaded, so that e.g. the first
+  `RDF.read_string(content, format: "turtle")` of a VM which loads its modules on
+  demand failed
+- in a VM which loads its modules on demand, every lookup of N-Triples and N-Quads by
+  `RDF.Serialization`, and with it every call of the generic read and write functions
+  for these formats, searched the code path for the module of JSON-LD when the `json_ld`
+  package was not installed, which took much longer than writing a small graph
 - writing an `RDF.Dataset` in N-Triples raised a `FunctionClauseError`
 - `decode_from_stream/2` of N-Triples and N-Quads raised a `CaseClauseError` for a
   stream element with more than one statement

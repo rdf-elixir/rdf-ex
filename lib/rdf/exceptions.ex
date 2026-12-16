@@ -122,11 +122,16 @@ defmodule RDF.Serialization.UnknownFormatError do
   - `name` - a format name
   - `media_type` - a media type
   - `extension` - a file extension
+  - `iri` - a format IRI
   - `file` - a file name, from whose extension the format is derived
-  """
-  defexception [:name, :media_type, :extension, :file]
 
-  def message(%{name: nil, media_type: nil, extension: nil, file: nil}) do
+  The read and write functions set the criterion the format was to be
+  determined by: the `:format` option, else the `:media_type` option, else
+  the file name.
+  """
+  defexception [:name, :media_type, :extension, :iri, :file]
+
+  def message(%{name: nil, media_type: nil, extension: nil, iri: nil, file: nil}) do
     "unable to detect serialization format: no format specified"
   end
 
@@ -136,6 +141,7 @@ defmodule RDF.Serialization.UnknownFormatError do
         error.name && "name #{inspect(error.name)}",
         error.media_type && "media type #{inspect(error.media_type)}",
         error.extension && "extension #{inspect(error.extension)}",
+        error.iri && "IRI #{inspect(error.iri)}",
         error.file && "file name #{inspect(error.file)}"
       ]
       |> Enum.filter(& &1)

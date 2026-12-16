@@ -146,6 +146,45 @@ defmodule RDF.Serialization.FormatTest do
         compile_format(~s|name: :foo, structure_type: :graph, extensions: [".foo"]|)
       end
     end
+
+    test "values which are not in the form the lookups compare with" do
+      assert_raise ArgumentError,
+                   ~r/invalid value for :name option: expected a name in lowercase/,
+                   fn ->
+                     compile_format("name: :Foo, structure_type: :graph")
+                   end
+
+      for media_type <- [
+            "Text/Foo",
+            "text/foo; charset=utf-8",
+            "text/foo ",
+            "foo",
+            "text/foo/bar",
+            ""
+          ] do
+        assert_raise ArgumentError,
+                     ~r/the :media_types are given as type\/subtype in lowercase and without parameters/,
+                     fn ->
+                       compile_format(
+                         ~s|name: :foo, structure_type: :graph, media_types: [#{inspect(media_type)}]|
+                       )
+                     end
+      end
+
+      for {option, value} <- [
+            extensions: "Foo",
+            extensions: "",
+            name_aliases: "Foo-Bar",
+            name_aliases: " foo"
+          ] do
+        message =
+          ~r/the :#{option} are given in lowercase, non-empty and without whitespace around them, got: /
+
+        assert_raise ArgumentError, message, fn ->
+          compile_format(~s|name: :foo, structure_type: :graph, #{option}: [#{inspect(value)}]|)
+        end
+      end
+    end
   end
 
   describe "capabilities" do

@@ -164,3 +164,49 @@ defmodule RDF.Test.ReadOnlyFormat do
     decoder: RDF.Test.ReportingDecoder,
     encoder: nil
 end
+
+defmodule RDF.Test.RegisteredFormat do
+  @moduledoc """
+  A dataset format which `RDF.Serialization` knows through the `:additional_formats`
+  configuration in `config/test.exs` only.
+  """
+
+  use RDF.Serialization.Format,
+    name: :test_registered,
+    name_aliases: ["registered", "test_colliding"],
+    label: "Registered Test Format",
+    iri: "http://example.com/formats/registered",
+    media_types: ["application/x-test-registered", "application/x-test-colliding"],
+    extensions: ["registered", "colliding", "shared"],
+    structure_type: :dataset,
+    decoder: RDF.Test.ReportingDecoder,
+    encoder: RDF.Test.ReportingEncoder
+end
+
+defmodule RDF.Test.CollidingFormat do
+  @moduledoc """
+  A graph format which is configured as the last of the `:additional_formats` and collides
+  with the formats before it on every axis.
+
+  Its name, canonical media type and first extension are further values of
+  `RDF.Test.RegisteredFormat`, where it wins by rank. Its further values are values of
+  `RDF.Turtle` and `RDF.Test.RegisteredFormat` and its IRI is the one of `RDF.Turtle`, where
+  it loses by rank or by the order of the declarations.
+  """
+
+  use RDF.Serialization.Format,
+    name: :test_colliding,
+    name_aliases: ["turtle", "ttl", "test_registered", "registered"],
+    label: "Colliding Test Format",
+    iri: "http://www.w3.org/ns/formats/Turtle",
+    media_types: [
+      "application/x-test-colliding",
+      "text/turtle",
+      "application/x-turtle",
+      "application/x-test-registered"
+    ],
+    extensions: ["colliding", "ttl", "registered", "shared"],
+    structure_type: :graph,
+    decoder: nil,
+    encoder: RDF.Test.ReportingEncoder
+end
