@@ -120,7 +120,10 @@ defmodule RDF.TurtleTriG.Decoder.AST do
 
   defp resolve_node({:prefix_ln, line_number, {prefix, name}}, statements, state) do
     if ns = State.ns(state, prefix) do
-      {RDF.iri(ns <> local_name_unescape(name)), statements, state}
+      # A binary built by appending (<>) is never stored on the heap, however short it is,
+      # and slows down every garbage collection of a process which holds the decoded data.
+      iri = IO.iodata_to_binary([ns, local_name_unescape(name)])
+      {RDF.iri(iri), statements, state}
     else
       raise ParseError, line: line_number, description: "undefined prefix #{inspect(prefix)}"
     end

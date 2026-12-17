@@ -68,11 +68,24 @@ defmodule RDF.Serialization.ParseHelper do
   def prefix_ln(value),
     do: value |> List.to_string() |> String.split(":", parts: 2) |> List.to_tuple()
 
-  def string_unescape(string),
-    do: string |> unescape_8digit_unicode_seq |> Macro.unescape_string(&string_unescape_map(&1))
+  def string_unescape(string), do: unescape(string, &string_unescape_map(&1))
 
-  def iri_unescape(string),
-    do: string |> unescape_8digit_unicode_seq |> Macro.unescape_string(&iri_unescape_map(&1))
+  def iri_unescape(string), do: unescape(string, &iri_unescape_map(&1))
+
+  # `Macro.unescape_string/2` builds its result by appending. The VM never stores such a
+  # binary on the heap, however short it is, and visits it in every garbage collection of
+  # a process which holds it. Since a graph can hold millions of them, the result is copied,
+  # and not built at all for a string without escape sequences.
+  defp unescape(string, map) do
+    if String.contains?(string, "\\") do
+      string
+      |> unescape_8digit_unicode_seq()
+      |> Macro.unescape_string(map)
+      |> :binary.copy()
+    else
+      string
+    end
+  end
 
   defp string_unescape_map(?b), do: ?\b
   defp string_unescape_map(?f), do: ?\f

@@ -138,6 +138,9 @@ Elixir versions < 1.16 are no longer supported.
   `stream: false`). `read_file/2`, `read_file!/2`, `write_file/3` and `write_file!/3`
   follow one rule now: the `:stream` option decides, without it the `:preferred`
   declaration of the decoder resp. encoder.
+- The N-Triples, N-Quads, Turtle and TriG decoders are faster and the decoded data needs
+  less memory, in particular for N-Triples and N-Quads, since strings without escape
+  sequences are no longer rebuilt to unescape them
 - The `:sort` option of the N-Triples and N-Quads encoders is no longer available
   when writing to a stream: `write_stream/2` raises and `write_file/3` with
   `stream: true` returns an `RDF.Serialization.UnsupportedCapabilityError`. Without

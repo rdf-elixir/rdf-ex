@@ -447,6 +447,24 @@ defmodule RDF.Turtle.DecoderTest do
                :Aaron <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> :Person .
              """) == Graph.new({EX.Aaron, RDF.type(), EX.Person}, prefixes: prefixes)
     end
+
+    test "the IRIs of short prefixed names are stored on the heap" do
+      # in a process of its own, since the binaries a process refers to are looked at
+      task =
+        Task.async(fn ->
+          graph =
+            Turtle.Decoder.decode!("@prefix ex: <http://example.org/#> . ex:S ex:p ex:a\\~b .")
+
+          :erlang.garbage_collect()
+          {Process.info(self(), :binary), graph}
+        end)
+
+      assert Task.await(task) ==
+               {{:binary, []},
+                Graph.new({EX.S, EX.p(), ~I<http://example.org/#a~b>},
+                  prefixes: %{ex: ~I<http://example.org/#>}
+                )}
+    end
   end
 
   describe "collections" do
