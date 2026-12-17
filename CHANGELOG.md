@@ -52,8 +52,11 @@ Elixir versions < 1.16 are no longer supported.
 - Errors of the serialization functions are exception structs:
   `RDF.Serialization.ParseError` with the `line` of the error,
   `RDF.Serialization.UnknownFormatError`, `RDF.Serialization.UnsupportedCapabilityError`,
-  `RDF.Serialization.NamedGraphsUnsupportedError`, `RDF.Serialization.RDFStarUnsupportedError`
-  and `RDF.Serialization.EncodingError`
+  `RDF.Serialization.NamedGraphsUnsupportedError`, `RDF.Serialization.RDFStarUnsupportedError`,
+  `RDF.Serialization.InvalidEncodingError` for input which is not valid UTF-8 and
+  `RDF.Serialization.EncodeError` for data an encoder can't encode. The latter is for the
+  encoders of other formats, which return it from `encode/2` and raise it in a stream;
+  `write_file/3` returns it in both cases.
 - The options of the built-in decoders and encoders are declared as `NimbleOptions`
   schemas, which are available with `options/0` on the decoder and encoder modules
 - The lookups of serialization formats on `RDF.Serialization`, and with them the

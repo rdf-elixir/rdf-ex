@@ -81,6 +81,22 @@ defmodule RDF.Serialization.Encoder do
   agree; a mismatch is a compile error. The bang variant `c:encode!/2` is
   generated and can be overridden.
 
+  ## Errors
+
+  Data which can't be encoded is an `RDF.Serialization.EncodeError`: `c:encode/2`
+  returns it in an error tuple, `c:stream/2` raises it, since a stream has no other
+  way to report an error. The `write_file/3` function of the format returns it in
+  both cases. Any other exception of the encoder in a stream is taken for a bug and
+  raised by `write_file/3`, too.
+
+  An error which is known before the first element of the stream should be raised
+  by `c:stream/2` itself. The file is opened after this call only, so it is neither
+  created nor overwritten then, while an error in the middle of the stream leaves
+  an incomplete file behind.
+
+  Named graphs and quoted triples in the data for a format which doesn't support
+  them are handled by the write functions, before the encoder gets the data.
+
   ## Encoders of statements
 
   An encoder which writes one statement after the other doesn't need a graph or
@@ -166,6 +182,9 @@ defmodule RDF.Serialization.Encoder do
   serialized RDF data structure. If both forms are supported the form
   should be configurable via the `:mode` option and its values `:string`
   respective `:iodata`, which the write functions pass on to the encoder.
+
+  Data which can't be encoded raises an `RDF.Serialization.EncodeError`, before
+  the stream is returned, if possible.
 
   It must be implemented, if and only if the encoder declares `:streaming`.
   """

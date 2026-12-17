@@ -14,7 +14,7 @@ defmodule RDF.Serialization.Reader do
              """
 
   alias RDF.{Dataset, Graph}
-  alias RDF.Serialization.{EncodingError, Options, UnsupportedCapabilityError}
+  alias RDF.Serialization.{InvalidEncodingError, Options, UnsupportedCapabilityError}
 
   @default_file_mode ~w[read utf8]a
   @io_read_mode :eof
@@ -78,7 +78,7 @@ defmodule RDF.Serialization.Reader do
     |> file_stream(file_mode, format)
     |> decoder.decode_from_stream(opts)
   rescue
-    error in [EncodingError, File.Error, IO.StreamError] ->
+    error in [InvalidEncodingError, File.Error, IO.StreamError] ->
       {:error, stream_error(error, format, file)}
   end
 
@@ -119,7 +119,7 @@ defmodule RDF.Serialization.Reader do
   end
 
   defp valid_utf8!(line, format) do
-    if String.valid?(line), do: line, else: raise(%EncodingError{format: format})
+    if String.valid?(line), do: line, else: raise(%InvalidEncodingError{format: format})
   end
 
   defp read(format, file, file_mode) do
@@ -132,13 +132,13 @@ defmodule RDF.Serialization.Reader do
   end
 
   # the answer of a device, which was opened in a UTF-8 mode, to input which is not UTF-8
-  defp read_error({:no_translation, _, _}, format, _), do: %EncodingError{format: format}
+  defp read_error({:no_translation, _, _}, format, _), do: %InvalidEncodingError{format: format}
   defp read_error(reason, _, file), do: file_error(reason, file)
 
   # The errors a stream raises while it is consumed: those of a given stream are kept as
   # they are, while the device of a file reports its errors without the file.
   defp stream_error(%IO.StreamError{reason: {:no_translation, _, _}}, format),
-    do: %EncodingError{format: format}
+    do: %InvalidEncodingError{format: format}
 
   defp stream_error(error, _), do: error
 

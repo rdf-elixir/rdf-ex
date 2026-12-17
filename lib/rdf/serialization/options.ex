@@ -100,6 +100,8 @@ defmodule RDF.Serialization.Options do
                         The default is `:iodata` for a format that prefers streaming (see
                         `c:RDF.Serialization.Encoder.streaming/0`), unless an option is set
                         which needs the whole document, and `false` otherwise.
+                        An error in the middle of a stream leaves an incomplete file behind,
+                        with `:force` also in place of an existing one.
                         """
                       ],
                   gzip:

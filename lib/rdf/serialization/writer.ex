@@ -11,12 +11,14 @@ defmodule RDF.Serialization.Writer do
              given data for the encoder, the file handling with the decision whether a file
              is written through a stream, and the shape of the errors.
              Whatever goes wrong while writing is returned by the non-bang functions as an
-             exception struct. Only invalid arguments raise in both variants.
+             exception struct. Only invalid arguments and the bugs of an encoder raise in
+             both variants.
              """
 
   alias RDF.{Dataset, Description, Graph}
 
   alias RDF.Serialization.{
+    EncodeError,
     Format,
     NamedGraphsUnsupportedError,
     Options,
@@ -24,9 +26,12 @@ defmodule RDF.Serialization.Writer do
     UnsupportedCapabilityError
   }
 
-  # What can be raised while a lazy stream of statements is consumed, besides invalid
-  # statements: the errors of the options applied to each statement and of its source.
+  # What can be raised while a stream is consumed, besides invalid statements: the error of
+  # an encoder for data it can't encode and, for a lazy stream of statements, the errors of
+  # the options applied to each statement and of its source. Every other exception of an
+  # encoder is a bug, which must not be returned as if something was wrong with the data.
   @stream_errors [
+    EncodeError,
     NamedGraphsUnsupportedError,
     RDFStarUnsupportedError,
     File.Error,

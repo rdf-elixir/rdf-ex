@@ -7,7 +7,7 @@ defmodule RDF.SerializationTest do
   alias RDF.Test.{CollidingFormat, RegisteredFormat}
 
   alias RDF.Serialization.{
-    EncodingError,
+    InvalidEncodingError,
     ParseError,
     UnknownFormatError,
     UnsupportedCapabilityError
@@ -363,7 +363,7 @@ defmodule RDF.SerializationTest do
     # first ensure that :gzip is not ignored on both read and write which would lead to a false positive
     file = file("gzip_test.gz")
     Serialization.write_file!(@example_graph, file, format: :turtle, gzip: true, force: true)
-    assert_raise EncodingError, fn -> Serialization.read_file!(file, format: :turtle) end
+    assert_raise InvalidEncodingError, fn -> Serialization.read_file!(file, format: :turtle) end
 
     Serialization.write_file!(@example_graph, file,
       format: :ntriples,
@@ -372,7 +372,7 @@ defmodule RDF.SerializationTest do
       force: true
     )
 
-    assert_raise EncodingError, fn ->
+    assert_raise InvalidEncodingError, fn ->
       Serialization.read_file!(file, format: :ntriples, stream: true)
     end
 

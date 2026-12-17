@@ -94,7 +94,24 @@ defmodule RDF.Serialization.ParseError do
   defp label(format), do: format.label() <> " "
 end
 
-defmodule RDF.Serialization.EncodingError do
+defmodule RDF.Serialization.EncodeError do
+  @moduledoc """
+  Raised or returned when an encoder can not encode the given data.
+
+  - `format` - the `RDF.Serialization.Format` module of the serialization
+  - `description` - what can not be encoded and why
+  """
+  defexception [:format, :description]
+
+  def message(%{format: format, description: description}) do
+    "#{label(format)}encode error: #{description}"
+  end
+
+  defp label(nil), do: ""
+  defp label(format), do: format.label() <> " "
+end
+
+defmodule RDF.Serialization.InvalidEncodingError do
   @moduledoc """
   Raised or returned when the input of a serialization is not valid UTF-8.
 

@@ -2,7 +2,8 @@ defmodule RDF.Serialization.ErrorsTest do
   use ExUnit.Case
 
   alias RDF.Serialization.{
-    EncodingError,
+    EncodeError,
+    InvalidEncodingError,
     NamedGraphsUnsupportedError,
     ParseError,
     RDFStarUnsupportedError,
@@ -21,14 +22,21 @@ defmodule RDF.Serialization.ErrorsTest do
              "parse error on line 3: foo"
   end
 
-  test "EncodingError" do
-    assert Exception.message(%EncodingError{format: RDF.Turtle}) ==
+  test "EncodeError" do
+    assert Exception.message(%EncodeError{format: RDF.Turtle, description: "foo"}) ==
+             "Turtle encode error: foo"
+
+    assert Exception.message(%EncodeError{description: "foo"}) == "encode error: foo"
+  end
+
+  test "InvalidEncodingError" do
+    assert Exception.message(%InvalidEncodingError{format: RDF.Turtle}) ==
              "the Turtle input is not valid UTF-8"
 
-    assert Exception.message(%EncodingError{format: RDF.NTriples, offset: 30}) ==
+    assert Exception.message(%InvalidEncodingError{format: RDF.NTriples, offset: 30}) ==
              "the N-Triples input is not valid UTF-8 (invalid byte sequence at offset 30)"
 
-    assert Exception.message(%EncodingError{offset: 30}) ==
+    assert Exception.message(%InvalidEncodingError{offset: 30}) ==
              "the input is not valid UTF-8 (invalid byte sequence at offset 30)"
   end
 

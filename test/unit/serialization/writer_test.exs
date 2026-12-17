@@ -4,6 +4,7 @@ defmodule RDF.Serialization.WriterTest do
   doctest RDF.Serialization.Writer
 
   alias RDF.Serialization.{
+    EncodeError,
     NamedGraphsUnsupportedError,
     RDFStarUnsupportedError,
     UnsupportedCapabilityError
@@ -33,6 +34,26 @@ defmodule RDF.Serialization.WriterTest do
 
       @impl true
       def encode(_data, _opts \\ []), do: {:error, %Error{}}
+    end
+  end
+
+  defmodule FailingStreamFormat do
+    use RDF.Serialization.Format, name: :failing_stream, structure_type: :graph, decoder: nil
+
+    defmodule Encoder do
+      # fails with the exception in the `:error` option, in a stream after the first element
+      # or, with the `:eager` option, before there is a stream
+      use RDF.Serialization.Encoder, streaming: :preferred
+
+      @impl true
+      def encode(_graph, opts \\ []), do: {:error, Keyword.fetch!(opts, :error)}
+
+      @impl true
+      def stream(_graph, opts \\ []) do
+        error = Keyword.fetch!(opts, :error)
+        if Keyword.get(opts, :eager), do: raise(error)
+        Stream.concat(["first"], Stream.map([error], &raise/1))
+      end
     end
   end
 
@@ -761,6 +782,84 @@ defmodule RDF.Serialization.WriterTest do
              ) == :ok
 
       assert_received {:encode, _, [foo: 1]}
+    end
+  end
+
+  describe "errors of the encoder" do
+    setup do
+      {:ok, error: %EncodeError{format: FailingStreamFormat, description: "failed"}}
+    end
+
+    test "an EncodeError is returned with and without a stream", context do
+      opts = [error: context.error]
+
+      assert FailingStreamFormat.write_string(RDF.graph(), opts) == {:error, context.error}
+
+      for {stream, content} <- [
+            {nil, {:ok, "first"}},
+            {true, {:ok, "first"}},
+            {:string, {:ok, "first"}},
+            {false, {:error, :enoent}}
+          ] do
+        file = Path.join(context.tmp_dir, "data-#{stream}.test")
+
+        assert FailingStreamFormat.write_file(RDF.graph(), file, [stream: stream] ++ opts) ==
+                 {:error, context.error}
+
+        assert File.read(file) == content
+      end
+    end
+
+    test "an EncodeError is raised by the bang functions and in a stream", context do
+      opts = [error: context.error]
+      message = "failing_stream encode error: failed"
+
+      assert_raise EncodeError, message, fn ->
+        FailingStreamFormat.write_string!(RDF.graph(), opts)
+      end
+
+      for stream <- [nil, true, false] do
+        file = Path.join(context.tmp_dir, "data-#{stream}.test")
+
+        assert_raise EncodeError, message, fn ->
+          FailingStreamFormat.write_file!(RDF.graph(), file, [stream: stream] ++ opts)
+        end
+      end
+
+      stream = FailingStreamFormat.write_stream(RDF.graph(), opts)
+      assert Enum.take(stream, 1) == ["first"]
+      assert_raise EncodeError, message, fn -> Stream.run(stream) end
+    end
+
+    test "an EncodeError before there is a stream leaves the file untouched", context do
+      opts = [error: context.error, eager: true, force: true]
+      new = Path.join(context.tmp_dir, "new.test")
+      existing = Path.join(context.tmp_dir, "existing.test")
+      File.write!(existing, "existing")
+
+      for file <- [new, existing] do
+        assert FailingStreamFormat.write_file(RDF.graph(), file, opts) ==
+                 {:error, context.error}
+
+        assert_raise EncodeError, fn ->
+          FailingStreamFormat.write_file!(RDF.graph(), file, opts)
+        end
+      end
+
+      refute File.exists?(new)
+      assert File.read!(existing) == "existing"
+    end
+
+    test "another exception in a stream is raised", context do
+      opts = [error: %RuntimeError{message: "a bug"}]
+
+      for fun <- [:write_file, :write_file!] do
+        file = Path.join(context.tmp_dir, "#{fun}.test")
+
+        assert_raise RuntimeError, "a bug", fn ->
+          apply(FailingStreamFormat, fun, [RDF.graph(), file, opts])
+        end
+      end
     end
   end
 

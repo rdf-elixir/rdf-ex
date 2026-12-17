@@ -3,7 +3,7 @@ defmodule RDF.Serialization.ReaderTest do
 
   doctest RDF.Serialization.Reader
 
-  alias RDF.Serialization.{EncodingError, ParseError, UnsupportedCapabilityError}
+  alias RDF.Serialization.{InvalidEncodingError, ParseError, UnsupportedCapabilityError}
   alias RDF.Test.DatasetFormat
   alias RDF.{NTriples, Turtle}
 
@@ -103,9 +103,9 @@ defmodule RDF.Serialization.ReaderTest do
     test "input which is not UTF-8", context do
       stream = context |> file("latin1.nt", @latin1) |> File.stream!([:utf8])
 
-      assert NTriples.read_stream(stream) == {:error, %EncodingError{format: NTriples}}
+      assert NTriples.read_stream(stream) == {:error, %InvalidEncodingError{format: NTriples}}
 
-      assert_raise EncodingError, "the N-Triples input is not valid UTF-8", fn ->
+      assert_raise InvalidEncodingError, "the N-Triples input is not valid UTF-8", fn ->
         NTriples.read_stream!(stream)
       end
     end
@@ -155,13 +155,13 @@ defmodule RDF.Serialization.ReaderTest do
 
     test "input which is not UTF-8", context do
       assert NTriples.read_file(file(context, "latin1.nt", @latin1)) ==
-               {:error, %EncodingError{format: NTriples}}
+               {:error, %InvalidEncodingError{format: NTriples}}
 
       assert NTriples.read_file(file(context, "latin1.nt", @latin1), stream: false) ==
-               {:error, %EncodingError{format: NTriples}}
+               {:error, %InvalidEncodingError{format: NTriples}}
 
       assert Turtle.read_file(file(context, "latin1.ttl", @latin1)) ==
-               {:error, %EncodingError{format: Turtle}}
+               {:error, %InvalidEncodingError{format: Turtle}}
 
       assert {:ok, graph} =
                Turtle.read_file(file(context, "latin1.ttl", @latin1), file_mode: :read)
@@ -173,8 +173,8 @@ defmodule RDF.Serialization.ReaderTest do
       file = file(context, "latin1.nt", String.duplicate(@ntriples, 2_000) <> @latin1)
 
       for opts <- [[], [file_mode: [:read, :utf8]], [file_mode: [:read, encoding: :utf8]]] do
-        assert NTriples.read_file(file, opts) == {:error, %EncodingError{format: NTriples}}
-        assert_raise EncodingError, fn -> NTriples.read_file!(file, opts) end
+        assert NTriples.read_file(file, opts) == {:error, %InvalidEncodingError{format: NTriples}}
+        assert_raise InvalidEncodingError, fn -> NTriples.read_file!(file, opts) end
       end
     end
 
@@ -260,11 +260,11 @@ defmodule RDF.Serialization.ReaderTest do
         NTriples.read_file!(file, stream: false)
       end
 
-      assert_raise EncodingError, "the N-Triples input is not valid UTF-8", fn ->
+      assert_raise InvalidEncodingError, "the N-Triples input is not valid UTF-8", fn ->
         NTriples.read_file!(file(context, "latin1.nt", @latin1))
       end
 
-      assert_raise EncodingError, "the Turtle input is not valid UTF-8", fn ->
+      assert_raise InvalidEncodingError, "the Turtle input is not valid UTF-8", fn ->
         Turtle.read_file!(file(context, "latin1.ttl", @latin1))
       end
     end
