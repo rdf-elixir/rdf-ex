@@ -138,6 +138,9 @@ Elixir versions < 1.16 are no longer supported.
   `stream: false`). `read_file/2`, `read_file!/2`, `write_file/3` and `write_file!/3`
   follow one rule now: the `:stream` option decides, without it the `:preferred`
   declaration of the decoder resp. encoder.
+- Writing a file through a stream is faster, since the elements of the stream are
+  collected and written in blocks, and so is reading a UTF-8 file through a stream,
+  since its lines are no longer requested from a device process one by one
 - The N-Triples, N-Quads, Turtle and TriG decoders are faster and the decoded data needs
   less memory, in particular for N-Triples and N-Quads, since strings without escape
   sequences are no longer rebuilt to unescape them
@@ -191,6 +194,11 @@ Elixir versions < 1.16 are no longer supported.
 - the `read_file/2` functions on `RDF.Serialization` and the serialization format
   modules raised a `FunctionClauseError` when the `:stream` option was set to one of
   the stream modes `:string` or `:iodata` instead of `true`
+- `write_file!/3` raised an `ErlangError` instead of a `File.Error` when the file system
+  failed while a file was written through a stream, e.g. because the disk was full, and
+  `write_file/3` with `stream: true` returned this `ErlangError`
+- the `write_file` functions wrote non-ASCII characters wrongly without a stream, when the
+  `:file_mode` option contained `:utf8` or another encoding
 - `write_file!/3` of N-Triples and N-Quads ignored the `:sort` option and wrote
   the statements unsorted, since it wrote through a stream by default
 - `RDF.Serialization.format/1` returned `nil` for the name of a format given as a string

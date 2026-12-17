@@ -36,6 +36,20 @@ defmodule RDF.Serialization.WriterTest do
     end
   end
 
+  defmodule BytesFormat do
+    use RDF.Serialization.Format, name: :bytes, structure_type: :graph, decoder: nil
+
+    defmodule Encoder do
+      use RDF.Serialization.Encoder, streaming: :preferred
+
+      @impl true
+      def encode(graph, _opts \\ []), do: NTriples.write_string(graph)
+
+      @impl true
+      def stream(graph, _opts \\ []), do: [graph |> encode!() |> :binary.bin_to_list()]
+    end
+  end
+
   @triple {EX.S, EX.p(), EX.O}
   @other_triple {EX.S2, EX.p(), EX.O2}
   @ntriple "<http://example.com/S> <http://example.com/p> <http://example.com/O> .\n"
@@ -48,6 +62,25 @@ defmodule RDF.Serialization.WriterTest do
   defp encoded_data do
     assert_received {:encode, data, _}
     data
+  end
+
+  # With 2,000 statements an N-Triples file is written in several blocks.
+  defp numbered_statements(count), do: for(i <- 1..count//1, do: RDF.triple({EX.S, EX.p(), i}))
+
+  # Another VM in which no file can grow beyond a block of 512 or 1024 bytes. The signal for
+  # this has to be ignored for a write to fail with an error.
+  defp start_peer_with_file_size_limit do
+    command = ~c"trap '' XFSZ; ulimit -f 1; exec \"$0\" \"$@\""
+    erl = :filename.join([:code.root_dir(), ~c"bin", ~c"erl"])
+
+    {:ok, peer, _node} =
+      :peer.start_link(%{
+        connection: :standard_io,
+        exec: {~c"/bin/sh", [~c"-c", command, erl]},
+        args: [~c"-pa" | :code.get_path()]
+      })
+
+    peer
   end
 
   # an RDF.Data.Source which is no struct and knows the names of its graphs
@@ -842,6 +875,91 @@ defmodule RDF.Serialization.WriterTest do
       refute File.exists?(file)
     end
 
+    test "a file written through a stream has the content of the encoded string", context do
+      file = Path.join(context.tmp_dir, "data.nt")
+
+      for count <- [0, 1, 2_000], stream <- [:iodata, :string] do
+        statements = numbered_statements(count)
+        encoded = NTriples.write_string!(statements)
+
+        assert NTriples.write_file(statements, file, stream: stream, force: true) == :ok
+        assert File.read!(file) == encoded
+
+        assert NTriples.write_file(statements, file, stream: stream, force: true, gzip: true) ==
+                 :ok
+
+        assert file |> File.read!() |> :zlib.gunzip() == encoded
+      end
+    end
+
+    test "a file contains everything the stream emitted before it raised", context do
+      statements = numbered_statements(2_000)
+      file = Path.join(context.tmp_dir, "data.nt")
+
+      assert_raise RuntimeError, "source failed", fn ->
+        statements
+        |> Stream.concat(Stream.map([1], fn _ -> raise "source failed" end))
+        |> NTriples.write_file(file)
+      end
+
+      assert File.read!(file) == NTriples.write_string!(statements)
+    end
+
+    test "an encoding in the :file_mode", context do
+      file = Path.join(context.tmp_dir, "data.nt")
+      graph = Graph.new({EX.S, EX.p(), "café"})
+      encoded = NTriples.write_string!(graph)
+
+      for stream <- [false, :iodata, :string] do
+        opts = [stream: stream, force: true]
+
+        for utf8 <- [:utf8, {:encoding, :utf8}] do
+          assert NTriples.write_file(graph, file, [file_mode: [:write, utf8]] ++ opts) == :ok
+          assert File.read!(file) == encoded
+        end
+
+        latin1 = [file_mode: [:write, encoding: :latin1]] ++ opts
+
+        assert NTriples.write_file(graph, file, latin1) == :ok
+        assert File.read!(file) == :unicode.characters_to_binary(encoded, :utf8, :latin1)
+
+        assert NTriples.write_file(Graph.new({EX.S, EX.p(), "☃"}), file, latin1) ==
+                 {:error,
+                  %File.Error{reason: :no_translation, action: "write to file", path: file}}
+      end
+
+      # the numbers in the iodata of an encoder are bytes, not characters
+      latin1 = [file_mode: [:write, encoding: :latin1]]
+      assert BytesFormat.write_file(graph, file, latin1) == :ok
+      assert File.read!(file) == :unicode.characters_to_binary(encoded, :utf8, :latin1)
+    end
+
+    test "an invalid encoding in the :file_mode leaves an existing file untouched", context do
+      file = Path.join(context.tmp_dir, "data.nt")
+      File.write!(file, "existing")
+
+      for stream <- [true, false] do
+        opts = [stream: stream, file_mode: [:write, encoding: :invalid]]
+
+        assert NTriples.write_file(Graph.new(@triple), file, opts) ==
+                 {:error, %File.Error{reason: :badarg, action: "write to file", path: file}}
+
+        assert File.read!(file) == "existing"
+      end
+    end
+
+    test "a file opened with :read and :write is truncated through a stream only", context do
+      file = Path.join(context.tmp_dir, "data.nt")
+      File.write!(file, @ntriple <> "existing")
+      opts = [file_mode: [:read, :write]]
+
+      assert NTriples.write_file(Graph.new(@triple), file, [stream: false] ++ opts) == :ok
+      assert File.read!(file) == @ntriple <> "existing"
+
+      assert NTriples.write_file(Graph.new(@triple), file, [stream: true] ++ opts) == :ok
+      assert File.read!(file) == @ntriple
+    end
+
     test "errors of the encoder are returned", context do
       file = Path.join(context.tmp_dir, "data.test")
 
@@ -858,7 +976,7 @@ defmodule RDF.Serialization.WriterTest do
       missing_dir = Path.join([context.tmp_dir, "missing", "data.nt"])
 
       assert NTriples.write_file(Graph.new(@triple), missing_dir) ==
-               {:error, %File.Error{reason: :enoent, action: "stream", path: missing_dir}}
+               {:error, %File.Error{reason: :enoent, action: "write to file", path: missing_dir}}
 
       existing = Path.join(context.tmp_dir, "data.ttl")
       File.write!(existing, "")
@@ -870,7 +988,46 @@ defmodule RDF.Serialization.WriterTest do
       File.write!(existing, "")
 
       assert NTriples.write_file(Graph.new(@triple), existing) ==
-               {:error, %File.Error{reason: :eexist, action: "stream", path: existing}}
+               {:error, %File.Error{reason: :eexist, action: "write to file", path: existing}}
+    end
+
+    test "errors while the file is written or closed are returned as File.Error", context do
+      peer = start_peer_with_file_size_limit()
+
+      statements = numbered_statements(50)
+
+      for {name, statements, opts} <- [
+            {"last-block.nt", statements, []},
+            # the first failed write ends the consumption of the stream
+            {"endless.nt", Stream.cycle(statements), []},
+            # the delayed data is written when the file is closed
+            {"close.nt", statements, [file_mode: [:write, {:delayed_write, 100_000, 60_000}]]},
+            {"string.nt", statements, [stream: false]}
+          ] do
+        file = Path.join(context.tmp_dir, name)
+        error = %File.Error{reason: :efbig, action: "write to file", path: file}
+        args = [statements, file, [force: true] ++ opts]
+
+        assert {name, :peer.call(peer, NTriples, :write_file, args)} == {name, {:error, error}}
+
+        assert {name, catch_error(:peer.call(peer, NTriples, :write_file!, args))} ==
+                 {name, error}
+      end
+    end
+
+    test "an error of the file doesn't replace the exception of a stream", context do
+      peer = start_peer_with_file_size_limit()
+      file = Path.join(context.tmp_dir, "data.nt")
+
+      # an external function, since the other VM doesn't have the functions of this module
+      failing = Stream.map([%RuntimeError{message: "source failed"}], &:erlang.error/1)
+      args = [Stream.concat(numbered_statements(50), failing), file, [force: true]]
+
+      for fun <- [:write_file, :write_file!] do
+        assert_raise RuntimeError, "source failed", fn ->
+          :peer.call(peer, NTriples, fun, args)
+        end
+      end
     end
 
     test "errors of the file of a stream of statements are returned", context do
@@ -933,7 +1090,7 @@ defmodule RDF.Serialization.WriterTest do
         Turtle.write_file!(Graph.new(@triple), Path.join([context.tmp_dir, "missing", "d.ttl"]))
       end
 
-      assert_raise File.Error, ~r/could not stream/, fn ->
+      assert_raise File.Error, ~r/could not write to file/, fn ->
         NTriples.write_file!(Graph.new(@triple), Path.join([context.tmp_dir, "missing", "d.nt"]))
       end
     end

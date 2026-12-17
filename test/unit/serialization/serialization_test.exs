@@ -372,14 +372,7 @@ defmodule RDF.SerializationTest do
       force: true
     )
 
-    expected_error =
-      if Version.match?(System.version(), ">= 1.17.0") do
-        EncodingError
-      else
-        UndefinedFunctionError
-      end
-
-    assert_raise expected_error, fn ->
+    assert_raise EncodingError, fn ->
       Serialization.read_file!(file, format: :ntriples, stream: true)
     end
 

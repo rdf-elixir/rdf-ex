@@ -36,6 +36,22 @@ defmodule RDF.Serialization.Writer do
   @default_file_mode ~w[write exclusive]a
   @default_stream_mode :iodata
 
+  # the size in bytes from which on the collected elements of a stream are written
+  @block_size 64 * 1024
+
+  # the encodings a file can be opened with
+  @encodings [
+    :latin1,
+    :unicode,
+    :utf8,
+    :utf16,
+    {:utf16, :big},
+    {:utf16, :little},
+    :utf32,
+    {:utf32, :big},
+    {:utf32, :little}
+  ]
+
   @spec write_string(module, Format.write_data(), keyword) ::
           {:ok, String.t()} | {:error, Exception.t()}
   def write_string(format, data, opts \\ []) do
@@ -102,22 +118,16 @@ defmodule RDF.Serialization.Writer do
 
   defp do_write_file(false, encoder, data, path, file_mode, opts) do
     with {:ok, encoded_string} <- encoder.encode(data, opts) do
-      case File.write(path, encoded_string, file_mode) do
-        :ok -> :ok
-        {:error, reason} -> {:error, file_error(reason, path)}
-      end
+      write_elements([encoded_string], path, file_mode)
     end
   end
 
+  # The `:read` mode would keep an existing file from being truncated, so it is dropped
+  # for a stream, like `File.stream!/2` does.
   defp do_write_file(stream_mode, encoder, data, path, file_mode, opts) do
-    # credo:disable-for-lines:5 Credo.Check.Warning.UnusedEnumOperation
     data
     |> encoder.stream(Keyword.put(opts, :mode, stream_mode))
-    |> Enum.into(File.stream!(path, file_mode))
-
-    :ok
-  rescue
-    error in [File.Error, IO.StreamError] -> {:error, error}
+    |> write_elements(path, List.delete(file_mode, :read))
   end
 
   @spec write_file!(module, Format.write_data(), Path.t(), keyword) :: :ok
@@ -141,21 +151,94 @@ defmodule RDF.Serialization.Writer do
   end
 
   defp do_write_file!(false, encoder, data, path, file_mode, opts) do
-    encoded_string = encoder.encode!(data, opts)
+    write_elements([encoder.encode!(data, opts)], path, file_mode)
+  end
 
-    case File.write(path, encoded_string, file_mode) do
-      :ok -> :ok
+  defp do_write_file!(stream_mode, encoder, data, path, file_mode, opts) do
+    do_write_file(stream_mode, encoder, data, path, file_mode, opts)
+  end
+
+  # Writes the elements of a stream to a file and raises a `File.Error` if that fails.
+  #
+  # Every write is a system call, which costs more than the encoding of a statement, so
+  # the elements are collected and written in blocks. The last block is also written when
+  # the stream raises: the file contains everything up to that point then.
+  defp write_elements(elements, path, file_mode) do
+    {encoding, file_mode} = encoding(file_mode)
+    device = open!(path, file_mode, encoding)
+
+    elements
+    |> Stream.transform(
+      fn -> {:ok, [], 0} end,
+      &collect_element(&1, &2, device, encoding),
+      fn {:ok, block, _size} -> {[], write_block(device, block, encoding)} end,
+      &finish_file(&1, device, encoding, path)
+    )
+    |> Stream.run()
+  end
+
+  # A raw device ignores an encoding, so an invalid one has to be rejected here, before
+  # an existing file is truncated.
+  defp open!(path, _file_mode, encoding) when encoding not in @encodings do
+    raise file_error(:badarg, path)
+  end
+
+  defp open!(path, file_mode, _encoding) do
+    case File.open(path, [:raw, :write | file_mode]) do
+      {:ok, device} -> device
       {:error, reason} -> raise file_error(reason, path)
     end
   end
 
-  defp do_write_file!(stream_mode, encoder, data, path, file_mode, opts) do
-    # credo:disable-for-lines:5 Credo.Check.Warning.UnusedEnumOperation
-    data
-    |> encoder.stream(Keyword.put(opts, :mode, stream_mode))
-    |> Enum.into(File.stream!(path, file_mode))
+  defp collect_element(element, {:ok, block, size}, device, encoding) do
+    block = [block, element]
+    size = size + IO.iodata_length(element)
 
-    :ok
+    if size < @block_size do
+      {[], {:ok, block, size}}
+    else
+      case write_block(device, block, encoding) do
+        :ok -> {[], {:ok, [], 0}}
+        {:error, _} = error -> {:halt, error}
+      end
+    end
+  end
+
+  # There is still a block only if the stream raised. An error of the file is ignored then,
+  # since it would replace the exception of the stream.
+  defp finish_file({:ok, block, _size}, device, encoding, _path) do
+    write_block(device, block, encoding)
+    :file.close(device)
+  end
+
+  # The device is closed in any case, but its error only counts if there is no earlier one.
+  defp finish_file(written, device, _encoding, path) do
+    closed = :file.close(device)
+
+    with :ok <- written, :ok <- closed do
+      :ok
+    else
+      {:error, reason} -> raise file_error(reason, path)
+    end
+  end
+
+  # The encoders emit UTF-8, so only another encoding needs a conversion. It is done here,
+  # since `:file.write/2` takes every byte for a character on a device with an encoding.
+  # The block is joined first, since `:unicode` takes the bytes in a list for characters.
+  defp write_block(device, block, :utf8), do: :file.write(device, block)
+
+  defp write_block(device, block, encoding) do
+    case block |> IO.iodata_to_binary() |> :unicode.characters_to_binary(:utf8, encoding) do
+      encoded when is_binary(encoded) -> :file.write(device, encoded)
+      _ -> {:error, :no_translation}
+    end
+  end
+
+  defp encoding(file_mode) do
+    case List.keytake(file_mode, :encoding, 0) do
+      {{:encoding, encoding}, file_mode} -> {encoding, file_mode}
+      nil -> {:utf8, List.delete(file_mode, :utf8)}
+    end
   end
 
   defp file_error(reason, path) do

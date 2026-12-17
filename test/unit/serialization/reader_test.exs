@@ -169,6 +169,34 @@ defmodule RDF.Serialization.ReaderTest do
       assert Graph.include?(graph, {EX.S, EX.p(), "café"})
     end
 
+    test "input which is not UTF-8 after valid lines", context do
+      file = file(context, "latin1.nt", String.duplicate(@ntriples, 2_000) <> @latin1)
+
+      for opts <- [[], [file_mode: [:read, :utf8]], [file_mode: [:read, encoding: :utf8]]] do
+        assert NTriples.read_file(file, opts) == {:error, %EncodingError{format: NTriples}}
+        assert_raise EncodingError, fn -> NTriples.read_file!(file, opts) end
+      end
+    end
+
+    test "a file is read the same with and without a stream", context do
+      ntriple = &~s(<http://example.com/S> <http://example.com/p#{&1}> "#{&2}" .)
+
+      content =
+        Enum.map(1..2_000, &[ntriple.(&1, String.duplicate("é☃😀", rem(&1, 20))), "\r\n"]) ++
+          [
+            ntriple.("long", String.duplicate("é☃😀", 20_000)),
+            "\n",
+            ntriple.("last", "no line end")
+          ]
+
+      file = file(context, "data.nt", content)
+
+      assert {:ok, graph} = NTriples.read_file(file, stream: false)
+      assert Graph.triple_count(graph) == 2_002
+      assert NTriples.read_file(file) == {:ok, graph}
+      assert NTriples.read_file(file, file_mode: [:read, encoding: :unicode]) == {:ok, graph}
+    end
+
     test ":gzip", context do
       file = file(context, "data.nt.gz", :zlib.gzip(@ntriples))
 
@@ -177,8 +205,8 @@ defmodule RDF.Serialization.ReaderTest do
     end
 
     test "errors of the device are returned as File.Error", context do
-      # The device of a gzipped file with a wrong checksum fails while the file is read.
-      # Its process crashes with a report on the log, which can't be captured.
+      # A gzipped file with a wrong checksum fails while it is read. Without a stream the
+      # process of the device crashes with a report on the log, which can't be captured.
       level = Logger.level()
       Logger.configure(level: :none)
       on_exit(fn -> Logger.configure(level: level) end)
@@ -187,10 +215,12 @@ defmodule RDF.Serialization.ReaderTest do
       size = byte_size(gzip)
       corrupt = binary_part(gzip, 0, size - 8) <> <<0::32>> <> binary_part(gzip, size - 4, 4)
       file = file(context, "corrupt.nt.gz", corrupt)
-      error = %File.Error{reason: :terminated, action: "read file", path: file}
+      error = %File.Error{action: "read file", path: file}
 
-      assert NTriples.read_file(file, gzip: true) == {:error, error}
-      assert NTriples.read_file(file, gzip: true, stream: false) == {:error, error}
+      assert NTriples.read_file(file, gzip: true) == {:error, %{error | reason: :eio}}
+
+      assert NTriples.read_file(file, gzip: true, stream: false) ==
+               {:error, %{error | reason: :terminated}}
 
       assert_raise File.Error, ~r/could not read file/, fn ->
         NTriples.read_file!(file, gzip: true)

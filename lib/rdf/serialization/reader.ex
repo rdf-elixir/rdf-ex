@@ -75,10 +75,11 @@ defmodule RDF.Serialization.Reader do
 
   defp do_read_file(true, format, decoder, file, file_mode, opts) do
     file
-    |> File.stream!(file_mode)
+    |> file_stream(file_mode, format)
     |> decoder.decode_from_stream(opts)
   rescue
-    error in [File.Error, IO.StreamError] -> {:error, stream_error(error, format, file)}
+    error in [EncodingError, File.Error, IO.StreamError] ->
+      {:error, stream_error(error, format, file)}
   end
 
   @spec read_file!(module, Path.t(), keyword) :: Graph.t() | Dataset.t()
@@ -99,10 +100,26 @@ defmodule RDF.Serialization.Reader do
 
   defp do_read_file!(true, format, decoder, file, file_mode, opts) do
     file
-    |> File.stream!(file_mode)
+    |> file_stream(file_mode, format)
     |> decoder.decode_from_stream!(opts)
   rescue
     error in IO.StreamError -> reraise stream_error(error, format, file), __STACKTRACE__
+  end
+
+  # The lines of a UTF-8 file are read as bytes and checked here, since a device with an
+  # encoding is a process of its own, which has to be asked for every single line.
+  defp file_stream(file, file_mode, format) do
+    case Enum.split_with(file_mode, &(&1 in [:utf8, {:encoding, :utf8}])) do
+      {[], file_mode} ->
+        File.stream!(file, file_mode)
+
+      {_, file_mode} ->
+        file |> File.stream!(file_mode) |> Stream.map(&valid_utf8!(&1, format))
+    end
+  end
+
+  defp valid_utf8!(line, format) do
+    if String.valid?(line), do: line, else: raise(%EncodingError{format: format})
   end
 
   defp read(format, file, file_mode) do
