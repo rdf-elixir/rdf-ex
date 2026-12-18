@@ -188,6 +188,10 @@ Elixir versions < 1.17 and OTP < 25 are no longer supported.
   which is labeled anyway, since it is referenced multiple times, are now nested.
   The encoding of blank node cycles and of ill-formed lists no longer depends on
   the labels of the blank nodes.
+- The TriG encoder writes the named graphs of a dataset ordered by their names, IRIs
+  before blank nodes. Previously their order depended on the OTP version and could
+  differ between runs. The new `:sort_graphs` option allows to define another order
+  with a function as for `Enum.sort/2` or to omit the sorting with `false`.
 
 ### Fixed
 

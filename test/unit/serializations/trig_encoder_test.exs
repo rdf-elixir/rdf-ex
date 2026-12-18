@@ -611,6 +611,102 @@ defmodule RDF.TriG.EncoderTest do
                """
     end
 
+    test "ordering of named graphs" do
+      Dataset.new([
+        {EX.S, EX.p(), 1, ~B<a>},
+        {EX.S, EX.p(), 2, EX.Graph2},
+        {EX.S, EX.p(), 3, ~B<b>},
+        {EX.S, EX.p(), 4, EX.Graph1},
+        {EX.S, EX.p(), 5}
+      ])
+      |> assert_lossless_encoding("""
+      <http://example.org/#S>
+          <http://example.org/#p> 5 .
+
+      GRAPH <http://example.org/#Graph1> {
+          <http://example.org/#S>
+              <http://example.org/#p> 4 .
+      }
+
+      GRAPH <http://example.org/#Graph2> {
+          <http://example.org/#S>
+              <http://example.org/#p> 2 .
+      }
+
+      GRAPH _:a {
+          <http://example.org/#S>
+              <http://example.org/#p> 1 .
+      }
+
+      GRAPH _:b {
+          <http://example.org/#S>
+              <http://example.org/#p> 3 .
+      }
+      """)
+
+      # with more graphs than a map keeps sorted on any OTP version
+      names = Enum.map(10..59, &"http://example.org/#Graph#{&1}")
+
+      encoded =
+        names
+        |> Enum.map(&{EX.S, EX.p(), EX.O, &1})
+        |> Dataset.new()
+        |> TriG.Encoder.encode!(prefixes: %{})
+
+      assert Regex.scan(~r/GRAPH <(.*)>/, encoded, capture: :all_but_first) ==
+               Enum.map(names, &[&1])
+    end
+
+    test ":sort_graphs option" do
+      dataset =
+        Dataset.new([
+          {EX.S, EX.p(), 1, EX.Graph1},
+          {EX.S, EX.p(), [1, 2, 3], EX.Graph2},
+          {EX.S, EX.p(), [1, 2], ~B<g>}
+        ])
+
+      # with an ordering function
+      assert_lossless_encoding(
+        dataset,
+        """
+        GRAPH <http://example.org/#Graph2> {
+            <http://example.org/#S>
+                <http://example.org/#p> 1, 2, 3 .
+        }
+
+        GRAPH _:g {
+            <http://example.org/#S>
+                <http://example.org/#p> 1, 2 .
+        }
+
+        GRAPH <http://example.org/#Graph1> {
+            <http://example.org/#S>
+                <http://example.org/#p> 1 .
+        }
+        """,
+        prefixes: %{},
+        sort_graphs: &(Graph.triple_count(&1) >= Graph.triple_count(&2))
+      )
+
+      # true is the default
+      assert TriG.write_string!(dataset, sort_graphs: true) == TriG.write_string!(dataset)
+
+      # false keeps the order of the graphs in the dataset, which is not sorted for this many
+      dataset = Dataset.new(Enum.map(10..59, &{EX.S, EX.p(), EX.O, "http://example.org/##{&1}"}))
+      names = dataset |> Dataset.named_graphs() |> Enum.map(&to_string(&1.name))
+      encoded = TriG.write_string!(dataset, prefixes: %{}, sort_graphs: false)
+
+      assert Regex.scan(~r/GRAPH <(.*)>/, encoded, capture: :all_but_first) ==
+               Enum.map(names, &[&1])
+
+      refute names == Enum.sort(names)
+      assert TriG.read_string!(encoded) == dataset
+
+      assert_raise NimbleOptions.ValidationError, fn ->
+        TriG.write_string(dataset, sort_graphs: :desc)
+      end
+    end
+
     test ":directive_style option" do
       assert TriG.Encoder.encode!(Dataset.new({EX.S, RDFS.subClassOf(), EX.O, EX.Graph}),
                prefixes: %{rdfs: RDFS.__base_iri__()},

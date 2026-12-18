@@ -108,7 +108,23 @@ defmodule RDF.TurtleTriG.Encoder do
           Allows to specify the base URI to be used for a `@base` directive.
           If not specified the `RDF.default_base_iri/0` is used.
           """
-        ]
+        ],
+    sort_graphs: [
+      type: {:or, [:boolean, {:fun, 2}]},
+      type_doc: "`t:boolean/0` | `(RDF.Graph.t(), RDF.Graph.t() -> boolean())`",
+      doc: """
+      The order of the named graphs. By default (`true`) they are sorted by their names,
+      IRIs before blank nodes. With `false` they are not sorted, which is a little bit
+      faster for datasets with many graphs, but their order is then undefined and can
+      differ between runs. A custom order can be defined with a function comparing two
+      graphs, which returns `true` when the first one precedes or is in the same place as
+      the second one, as for `Enum.sort/2`.
+
+          RDF.TriG.write_string(dataset,
+            sort_graphs: &(RDF.Graph.triple_count(&1) >= RDF.Graph.triple_count(&2))
+          )
+      """
+    ]
   ]
 
   @shared_options [
@@ -267,9 +283,10 @@ defmodule RDF.TurtleTriG.Encoder do
     |> graph()
   end
 
-  defp compile(:named_graphs, :trig, state, _opts) do
+  defp compile(:named_graphs, :trig, state, opts) do
     state.data
     |> Dataset.named_graphs()
+    |> Sequencer.graphs(Keyword.get(opts, :sort_graphs, true))
     |> Enum.map(&(state |> State.set_current_graph(&1) |> graph()))
     |> Enum.intersperse("\n")
   end

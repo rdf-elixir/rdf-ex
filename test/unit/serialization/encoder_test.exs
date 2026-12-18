@@ -142,7 +142,9 @@ defmodule RDF.Serialization.EncoderTest do
       ]
 
       assert Keyword.keys(Turtle.Encoder.options()) == [:content, :prefixes, :base] ++ shared
-      assert Keyword.keys(TriG.Encoder.options()) == [:content, :prefixes, :base] ++ shared
+
+      assert Keyword.keys(TriG.Encoder.options()) ==
+               [:content, :prefixes, :base, :sort_graphs] ++ shared
     end
 
     test "of an encoder without declared options" do
