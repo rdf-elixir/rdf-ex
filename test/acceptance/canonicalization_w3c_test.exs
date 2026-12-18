@@ -20,12 +20,11 @@ defmodule RDF.Canonicalization.W3C.Test do
   |> Enum.each(fn test_case ->
     @tag test_case: test_case
     test TestSuite.test_title(test_case), %{test_case: test_case} do
-      file_url = to_string(TestSuite.test_input_file(test_case))
       input = test_case_file(test_case, &TestSuite.test_input_file/1)
       result = test_case_file(test_case, &TestSuite.test_output_file/1)
 
       assert {canonicalized_dataset, _} =
-               NQuads.read_file!(input, base: file_url)
+               NQuads.read_file!(input)
                |> Canonicalization.canonicalize(hash_algorithm_opts(test_case))
 
       assert canonicalized_dataset == NQuads.read_file!(result)
@@ -36,7 +35,6 @@ defmodule RDF.Canonicalization.W3C.Test do
   |> Enum.each(fn test_case ->
     @tag test_case: test_case
     test TestSuite.test_title(test_case), %{test_case: test_case} do
-      file_url = to_string(TestSuite.test_input_file(test_case))
       input = test_case_file(test_case, &TestSuite.test_input_file/1)
 
       result =
@@ -46,7 +44,7 @@ defmodule RDF.Canonicalization.W3C.Test do
         |> Jason.decode!()
 
       assert {_, state} =
-               NQuads.read_file!(input, base: file_url)
+               NQuads.read_file!(input)
                |> Canonicalization.canonicalize(hash_algorithm_opts(test_case))
 
       assert Map.new(state.canonical_issuer.issued_identifiers, fn
@@ -59,11 +57,10 @@ defmodule RDF.Canonicalization.W3C.Test do
   |> Enum.each(fn test_case ->
     @tag test_case: test_case
     test TestSuite.test_title(test_case), %{test_case: test_case} do
-      file_url = to_string(TestSuite.test_input_file(test_case))
       input = test_case_file(test_case, &TestSuite.test_input_file/1)
 
       assert_raise RuntimeError, fn ->
-        NQuads.read_file!(input, base: file_url)
+        NQuads.read_file!(input)
         |> Canonicalization.canonicalize(hash_algorithm_opts(test_case))
       end
     end

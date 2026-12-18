@@ -281,3 +281,34 @@ defmodule MinimalDataset do
     def delete(_, _), do: {:error, __MODULE__}
   end
 end
+
+defimpl RDF.Data.Source, for: PID do
+  @moduledoc """
+  An `RDF.Data.Source` implementation for an `Agent` holding an RDF.ex data structure,
+  as a source which is no struct.
+
+  Everything but the changing functions is delegated to the held structure. So, unlike
+  the minimal sources above, it knows the names of its graphs, also of those without
+  statements.
+  """
+
+  alias RDF.Data.Source
+
+  defp data(agent), do: Agent.get(agent, & &1)
+
+  def structure_type(agent), do: agent |> data() |> Source.structure_type()
+  def reduce(agent, acc, fun), do: agent |> data() |> Source.reduce(acc, fun)
+  def derive(agent, type, opts), do: agent |> data() |> Source.derive(type, opts)
+  def description(agent, subject), do: agent |> data() |> Source.description(subject)
+  def graph(agent, graph_name), do: agent |> data() |> Source.graph(graph_name)
+  def subject(agent), do: agent |> data() |> Source.subject()
+  def graph_name(agent), do: agent |> data() |> Source.graph_name()
+  def graph_names(agent), do: agent |> data() |> Source.graph_names()
+  def subjects(agent), do: agent |> data() |> Source.subjects()
+  def statement_count(agent), do: agent |> data() |> Source.statement_count()
+  def description_count(agent), do: agent |> data() |> Source.description_count()
+  def graph_count(agent), do: agent |> data() |> Source.graph_count()
+
+  def add(_, _), do: {:error, __MODULE__}
+  def delete(_, _), do: {:error, __MODULE__}
+end

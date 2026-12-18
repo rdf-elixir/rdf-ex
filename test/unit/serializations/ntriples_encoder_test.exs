@@ -58,24 +58,21 @@ defmodule RDF.NTriples.EncoderTest do
                """
     end
 
-    # jcs v0.2 behaves differently on OTP < 25
-    if String.to_integer(System.otp_release()) >= 25 do
-      test "statements with rdf:JSON literals" do
-        assert NTriples.Encoder.encode!(
-                 Graph.new([
-                   {EX.S1, EX.p1(), RDF.json(42)},
-                   {EX.S1, EX.p1(), RDF.json(3.14)},
-                   {EX.S1, EX.p1(), RDF.json(true)},
-                   {EX.S1, EX.p1(), RDF.json("foo", as_value: true)}
-                 ])
-               ) ==
-                 """
-                 <http://example.org/#S1> <http://example.org/#p1> "\\"foo\\""^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
-                 <http://example.org/#S1> <http://example.org/#p1> "3.14"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
-                 <http://example.org/#S1> <http://example.org/#p1> "42"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
-                 <http://example.org/#S1> <http://example.org/#p1> "true"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
-                 """
-      end
+    test "statements with rdf:JSON literals" do
+      assert NTriples.Encoder.encode!(
+               Graph.new([
+                 {EX.S1, EX.p1(), RDF.json(42)},
+                 {EX.S1, EX.p1(), RDF.json(3.14)},
+                 {EX.S1, EX.p1(), RDF.json(true)},
+                 {EX.S1, EX.p1(), RDF.json("foo", as_value: true)}
+               ])
+             ) ==
+               """
+               <http://example.org/#S1> <http://example.org/#p1> "\\"foo\\""^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
+               <http://example.org/#S1> <http://example.org/#p1> "3.14"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
+               <http://example.org/#S1> <http://example.org/#p1> "42"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
+               <http://example.org/#S1> <http://example.org/#p1> "true"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON> .
+               """
     end
 
     test "statements with blank nodes" do
@@ -124,6 +121,23 @@ defmodule RDF.NTriples.EncoderTest do
                <http://example.org/#S> <http://example.org/#p> <http://example.org/#O> .
                <http://example.org/#S> <http://example.org/#p> _:b1 .
                """
+    end
+
+    test ":sort option with a list or stream of triples" do
+      triples = [
+        RDF.triple(EX.S2, EX.p(), EX.O),
+        RDF.triple(EX.S1, EX.p(), EX.O),
+        RDF.triple(EX.S2, EX.p(), EX.O)
+      ]
+
+      for data <- [triples, Stream.map(triples, & &1)] do
+        assert NTriples.Encoder.encode!(data, sort: true) ==
+                 """
+                 <http://example.org/#S1> <http://example.org/#p> <http://example.org/#O> .
+                 <http://example.org/#S2> <http://example.org/#p> <http://example.org/#O> .
+                 <http://example.org/#S2> <http://example.org/#p> <http://example.org/#O> .
+                 """
+      end
     end
   end
 

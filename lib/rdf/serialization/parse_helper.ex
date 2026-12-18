@@ -24,7 +24,7 @@ defmodule RDF.Serialization.ParseHelper do
     cond do
       not IRI.absolute?(iri) -> {:relative_iri, value}
       IRI.valid?(iri) -> {:ok, iri}
-      true -> RDF.IRI.InvalidError.exception("Invalid IRI #{inspect(iri)} at line #{line}")
+      true -> {:invalid_iri, line, value}
     end
   end
 
@@ -68,11 +68,24 @@ defmodule RDF.Serialization.ParseHelper do
   def prefix_ln(value),
     do: value |> List.to_string() |> String.split(":", parts: 2) |> List.to_tuple()
 
-  def string_unescape(string),
-    do: string |> unescape_8digit_unicode_seq |> Macro.unescape_string(&string_unescape_map(&1))
+  def string_unescape(string), do: unescape(string, &string_unescape_map(&1))
 
-  def iri_unescape(string),
-    do: string |> unescape_8digit_unicode_seq |> Macro.unescape_string(&iri_unescape_map(&1))
+  def iri_unescape(string), do: unescape(string, &iri_unescape_map(&1))
+
+  # `Macro.unescape_string/2` builds its result by appending. The VM never stores such a
+  # binary on the heap, however short it is, and visits it in every garbage collection of
+  # a process which holds it. Since a graph can hold millions of them, the result is copied,
+  # and not built at all for a string without escape sequences.
+  defp unescape(string, map) do
+    if String.contains?(string, "\\") do
+      string
+      |> unescape_8digit_unicode_seq()
+      |> Macro.unescape_string(map)
+      |> :binary.copy()
+    else
+      string
+    end
+  end
 
   defp string_unescape_map(?b), do: ?\b
   defp string_unescape_map(?f), do: ?\f
@@ -91,8 +104,17 @@ defmodule RDF.Serialization.ParseHelper do
     String.replace(string, ~r/\\U([0-9]|[A-F]|[a-f]){2}(([0-9]|[A-F]|[a-f]){6})/, "\\u{\\2}")
   end
 
+  @doc """
+  The description of an error of a leex lexer or a yecc parser as a string.
+  """
+  def error_description(error_descriptor) when is_binary(error_descriptor), do: error_descriptor
+
   def error_description(error_descriptor) when is_list(error_descriptor) do
     Enum.map_join(error_descriptor, &to_string/1)
+  end
+
+  def error_description({:illegal, characters}) when is_list(characters) do
+    "illegal characters #{inspect(List.to_string(characters))}"
   end
 
   def error_description(error_descriptor), do: inspect(error_descriptor)

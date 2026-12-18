@@ -215,4 +215,64 @@ defmodule RDF.NQuads.DecoderTest do
                {EX.S2, EX.p3(), ~L"foo"en}
              ])
   end
+
+  describe "parse errors" do
+    alias RDF.Serialization.ParseError
+
+    test "of the lexer and the parser" do
+      assert Decoder.decode("""
+             <http://example.org/#S1> <http://example.org/#p1> <http://example.org/#O1> .
+             <http://example.org/#S1> <http://example.org/#p1> ? .
+             """) ==
+               {:error,
+                %ParseError{
+                  format: RDF.NQuads,
+                  line: 2,
+                  description: ~s[illegal characters "?"]
+                }}
+
+      assert Decoder.decode("\n<http://example.org/#S1> <http://example.org/#p1> .") ==
+               {:error,
+                %ParseError{
+                  format: RDF.NQuads,
+                  line: 2,
+                  description: "syntax error before: '.'"
+                }}
+    end
+
+    test "decode!/2 raises the error" do
+      assert_raise ParseError, "N-Quads parse error on line 1: syntax error before: '.'", fn ->
+        Decoder.decode!("<http://example.org/#S1> <http://example.org/#p1> .")
+      end
+    end
+
+    test "with a stream the line is the number of the stream element" do
+      stream = [
+        "<http://example.org/#S1> <http://example.org/#p1> <http://example.org/#O1> .\n",
+        "<http://example.org/#S1> <http://example.org/#p1> .\n"
+      ]
+
+      assert Decoder.decode_from_stream(stream) ==
+               {:error,
+                %ParseError{
+                  format: RDF.NQuads,
+                  line: 2,
+                  description: "syntax error before: '.'"
+                }}
+    end
+  end
+
+  test "a stream element with multiple statements" do
+    assert Decoder.decode_from_stream([
+             """
+             <http://example.org/#S1> <http://example.org/#p1> <http://example.org/#O1> .
+             <http://example.org/#S1> <http://example.org/#p2> <http://example.org/#O2> <http://example.org/#G> .
+             """
+           ]) ==
+             {:ok,
+              Dataset.new([
+                {EX.S1, EX.p1(), EX.O1},
+                {EX.S1, EX.p2(), EX.O2, EX.G}
+              ])}
+  end
 end

@@ -177,4 +177,83 @@ defmodule RDF.NTriples.DecoderTest do
                {EX.S2, EX.p3(), ~L"foo"en}
              ])
   end
+
+  describe "parse errors" do
+    alias RDF.Serialization.ParseError
+
+    test "of the lexer" do
+      assert Decoder.decode("""
+             <http://example.org/#S1> <http://example.org/#p1> <http://example.org/#O1> .
+             <http://example.org/#S1> <http://example.org/#p1> ? .
+             """) ==
+               {:error,
+                %ParseError{
+                  format: RDF.NTriples,
+                  line: 2,
+                  description: ~s[illegal characters "?"]
+                }}
+    end
+
+    test "of the parser" do
+      assert Decoder.decode("\n<http://example.org/#S1> <http://example.org/#p1> .") ==
+               {:error,
+                %ParseError{
+                  format: RDF.NTriples,
+                  line: 2,
+                  description: "syntax error before: '.'"
+                }}
+    end
+
+    test "invalid IRIs" do
+      assert Decoder.decode("<http://example.org/#S1> <foo> <http://example.org/#O1> .") ==
+               {:error,
+                %ParseError{
+                  format: RDF.NTriples,
+                  line: 1,
+                  description: "foo is not a valid IRI"
+                }}
+    end
+
+    test "decode!/2 raises the error" do
+      assert_raise ParseError, "N-Triples parse error on line 1: syntax error before: '.'", fn ->
+        Decoder.decode!("<http://example.org/#S1> <http://example.org/#p1> .")
+      end
+    end
+
+    test "with a stream the line is the number of the stream element" do
+      stream = [
+        "<http://example.org/#S1> <http://example.org/#p1> <http://example.org/#O1> .\n",
+        "\n",
+        "<http://example.org/#S1> <http://example.org/#p1> .\n"
+      ]
+
+      error = %ParseError{
+        format: RDF.NTriples,
+        line: 3,
+        description: "syntax error before: '.'"
+      }
+
+      assert Decoder.decode_from_stream(stream) == {:error, error}
+
+      assert_raise ParseError, "N-Triples parse error on line 3: syntax error before: '.'", fn ->
+        Decoder.decode_from_stream!(stream)
+      end
+    end
+  end
+
+  test "a stream element with multiple statements" do
+    assert Decoder.decode_from_stream([
+             """
+             <http://example.org/#S1> <http://example.org/#p1> <http://example.org/#O1> .
+             <http://example.org/#S1> <http://example.org/#p2> <http://example.org/#O2> .
+             """,
+             "<http://example.org/#S2> <http://example.org/#p3> <http://example.org/#O3> .\n"
+           ]) ==
+             {:ok,
+              Graph.new([
+                {EX.S1, EX.p1(), EX.O1},
+                {EX.S1, EX.p2(), EX.O2},
+                {EX.S2, EX.p3(), EX.O3}
+              ])}
+  end
 end

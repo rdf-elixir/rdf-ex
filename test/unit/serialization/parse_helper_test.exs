@@ -43,4 +43,20 @@ defmodule RDF.Serialization.ParseHelperTest do
       end)
     end
   end
+
+  test "short unescaped strings are stored on the heap" do
+    # in a process of its own, since the binaries a process refers to are looked at
+    task =
+      Task.async(fn ->
+        strings =
+          for i <- 1..10,
+              unescape <- [&ParseHelper.string_unescape/1, &ParseHelper.iri_unescape/1],
+              do: unescape.("\\u0061#{i}")
+
+        :erlang.garbage_collect()
+        {Process.info(self(), :binary), strings}
+      end)
+
+    assert {{:binary, []}, ["a1", "a1", "a2" | _]} = Task.await(task)
+  end
 end

@@ -16,6 +16,15 @@ defmodule RDF.TurtleTriG.Encoder.Sequencer do
   ]
   @ordered_properties MapSet.new(@predicate_order)
 
+  # The order of the graphs in the map of a dataset differs between OTP versions
+  # and, since OTP 26, even between runs.
+  def graphs(named_graphs, true), do: Enum.sort_by(named_graphs, &graph_order/1)
+  def graphs(named_graphs, false), do: named_graphs
+  def graphs(named_graphs, fun) when is_function(fun, 2), do: Enum.sort(named_graphs, fun)
+
+  defp graph_order(%Graph{name: %IRI{value: value}}), do: {0, value}
+  defp graph_order(%Graph{name: %BlankNode{value: value}}), do: {1, value}
+
   def descriptions(%Graph{} = graph, base_iri) do
     graph
     |> Graph.descriptions()

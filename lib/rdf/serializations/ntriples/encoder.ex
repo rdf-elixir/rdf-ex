@@ -1,26 +1,49 @@
 defmodule RDF.NTriples.Encoder do
+  @options [
+    sort: [
+      type: :boolean,
+      doc: """
+      Whether the encoded triples are sorted into Unicode code point order.
+      Since this needs all triples, the option is not available when writing to a
+      stream, and a file is not written through a stream when it is set.
+      The default is `false`.
+      """
+    ]
+  ]
+
   @moduledoc """
   An encoder for N-Triples serializations of RDF.ex data structures.
 
   As for all encoders of `RDF.Serialization.Format`s, you normally won't use these
   functions directly, but via one of the `write_` functions on the `RDF.NTriples`
   format module or the generic `RDF.Serialization` module.
+
+  The encoder writes one triple after the other and gets by with an enumerable
+  of triples (see `RDF.Serialization.Encoder`). So the triples of a list or
+  stream are not collected in an `RDF.Graph` first by the write functions, but
+  written in their order and with their duplicates, those of a stream lazily.
+
+  ## Options
+
+  #{NimbleOptions.docs(@options)}
   """
 
-  use RDF.Serialization.Encoder
+  use RDF.Serialization.Encoder,
+    input: :statements,
+    streaming: :preferred,
+    options: @options,
+    non_streaming_options: [:sort]
 
   alias RDF.{Triple, Term, IRI, BlankNode, Literal, LangString, XSD}
 
   @doc """
-  Encodes the given RDF data in N-Triples format.
+  Encodes the given triples in N-Triples format.
 
-  ## Options
-
-  - `:sort`: Boolean flag which specifies if the encoded triples should
-    be sorted into Unicode code point order (Default: `false`)
+  See the module documentation for the available options.
   """
   @impl RDF.Serialization.Encoder
-  @spec encode(RDF.Data.Source.t(), keyword) :: {:ok, String.t()} | {:error, any}
+  @spec encode(Enumerable.t(Triple.t()), keyword) ::
+          {:ok, String.t()} | {:error, Exception.t()}
   def encode(data, opts \\ []) do
     if Keyword.get(opts, :sort, false) do
       {:ok,
@@ -37,16 +60,13 @@ defmodule RDF.NTriples.Encoder do
   end
 
   @doc """
-  Encodes the given RDF data into a stream of N-Triples.
+  Encodes the given triples into a stream of N-Triples.
 
-  ## Options
-
-  - `:mode`: Allows to specify if the encoded statements should be emitted as
-    strings or IO lists using the value `:string` or `:iodata` respectively
-    (Default: `:string`)
+  The stream emits the statements as strings or as IO lists, depending on the
+  `:mode` option the write functions pass on: `:string` (the default) or `:iodata`.
   """
   @impl RDF.Serialization.Encoder
-  @spec stream(RDF.Data.Source.t(), keyword) :: Enumerable.t()
+  @spec stream(Enumerable.t(Triple.t()), keyword) :: Enumerable.t()
   def stream(data, opts \\ []) do
     case Keyword.get(opts, :mode, :string) do
       :string -> Stream.map(data, &statement(&1))

@@ -9,7 +9,7 @@ defmodule RDF.Mixfile do
     [
       app: :rdf,
       version: @version,
-      elixir: "~> 1.16",
+      elixir: "~> 1.17",
       build_embedded: Mix.env() == :prod,
       start_permanent: Mix.env() == :prod,
       deps: deps(),
@@ -63,12 +63,11 @@ defmodule RDF.Mixfile do
       {:jason, "~> 1.4"},
       {:jcs, "~> 0.2"},
       {:protocol_ex, "~> 0.5"},
+      {:nimble_options, "~> 1.0"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.40", only: :dev, runtime: false},
       {:excoveralls, "~> 0.18", only: :test},
-      # This dependency is needed for ExCoveralls when OTP < 25
-      {:castore, "~> 1.0", only: :test},
       {:benchee, "~> 1.5", only: :dev}
     ]
   end
