@@ -11,7 +11,7 @@ on:
 jobs:
   build:
     name: Build and test
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
     env:
       MIX_ENV: test
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -19,21 +19,23 @@ jobs:
       matrix:
         include:
           - pair:
-              elixir: 1.16.2
-              otp: 25.3
-          - pair:
               elixir: 1.17.3
+              otp: 25.3
+            # There are no builds of OTP 25 for Ubuntu 26.04
+            os: ubuntu-24.04
+          - pair:
+              elixir: 1.18.6
               otp: 26.2
           - pair:
-              elixir: 1.18.3
+              elixir: 1.19.7
               otp: 27.3
           - pair:
-              elixir: 1.19.5
-              otp: 28.3
+              elixir: 1.20.5
+              otp: 28.5
             build-flags: --warnings-as-errors
           - pair:
-              elixir: 1.20.1
-              otp: 29.0
+              elixir: 1.20.5
+              otp: 29.2
             build-flags: --warnings-as-errors
     steps:
       - name: Checkout repository

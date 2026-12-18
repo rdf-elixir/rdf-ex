@@ -7,7 +7,7 @@ This project adheres to [Semantic Versioning](http://semver.org/) and
 
 ## Unreleased
 
-Elixir versions < 1.16 are no longer supported.
+Elixir versions < 1.17 and OTP < 25 are no longer supported.
 
 ### Added
 
