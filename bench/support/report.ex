@@ -60,19 +60,27 @@ defmodule RDF.Bench.Report do
   defp input_section(suite, input) do
     scenarios = scenarios(suite, input)
     units = Conversion.units(scenarios, suite.configuration.unit_scaling)
+    run_times = measured(scenarios, :run_time_data)
+    memory_usages = measured(scenarios, :memory_usage_data)
+    reductions = measured(scenarios, :reductions_data)
 
     [
-      {input, "### Input: #{input}"},
-      {true, "#### Run Time\n\n" <> run_time_table(scenarios, units)},
-      {length(scenarios) > 1,
-       "#### Run Time Comparison\n\n" <> comparison_table(scenarios, units)},
-      {suite.configuration.memory_time > 0,
-       "#### Memory Usage\n\n" <> memory_table(scenarios, units)},
-      {suite.configuration.reduction_time > 0,
-       "#### Reduction Count\n\n" <> reduction_table(scenarios, units)}
+      input && "### Input: #{input}",
+      run_times != [] && "#### Run Time\n\n" <> run_time_table(run_times, units),
+      length(run_times) > 1 &&
+        "#### Run Time Comparison\n\n" <> comparison_table(run_times, units),
+      memory_usages != [] && "#### Memory Usage\n\n" <> memory_table(memory_usages, units),
+      reductions != [] && "#### Reduction Count\n\n" <> reduction_table(reductions, units)
     ]
-    |> Enum.filter(&elem(&1, 0))
-    |> Enum.map_join("\n\n", &elem(&1, 1))
+    |> Enum.filter(& &1)
+    |> Enum.join("\n\n")
+  end
+
+  # A measurement that is switched off leaves statistics without values. The
+  # configuration doesn't tell for every scenario: the ones of a loaded run were
+  # measured with another one.
+  defp measured(scenarios, data) do
+    Enum.filter(scenarios, &(Map.fetch!(&1, data).statistics.sample_size > 0))
   end
 
   defp scenarios(suite, nil), do: suite.scenarios
