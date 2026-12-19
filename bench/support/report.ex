@@ -144,24 +144,52 @@ defmodule RDF.Bench.Report do
         ["Elixir Version", system.elixir],
         ["Erlang Version", system.erlang],
         ["Benchee Version", Application.spec(:benchee, :vsn)],
-        ["Commit", commit()]
-      ]
+        ["Commit", commit(File.cwd!(), ~w[lib src mix.exs mix.lock bench])]
+      ] ++ dependency_commits() ++ harness_commit()
     )
   end
 
-  defp commit do
-    case System.cmd("git", ~w[rev-parse --short HEAD], stderr_to_stdout: true) do
-      {sha, 0} -> String.trim(sha) <> if(dirty?(), do: " (dirty)", else: "")
+  # A dependency that is a checkout is measured in the state of its working
+  # tree, which the commit of the project says nothing about. In a dependent
+  # package the `rdf` one is where this harness comes from, too.
+  defp dependency_commits do
+    for {app, path} <- path_dependencies() do
+      ["Commit of #{app}", commit(path, ~w[lib src mix.exs bench/support])]
+    end
+  end
+
+  # The harness generates the inputs, so its state belongs to a measurement. It
+  # needs a row of its own only where it is loaded from a checkout that is
+  # neither the project nor one of its dependencies.
+  defp harness_commit do
+    checkouts = [File.cwd!() | Enum.map(path_dependencies(), &elem(&1, 1))]
+
+    if Enum.any?(checkouts, &String.starts_with?(__DIR__, &1 <> "/")) do
+      []
+    else
+      [["Commit of the harness", commit(__DIR__, ["."])]]
+    end
+  end
+
+  defp path_dependencies do
+    paths = Mix.Project.deps_paths()
+
+    for {app, Mix.SCM.Path} <- Enum.sort(Mix.Project.deps_scms()), do: {app, paths[app]}
+  end
+
+  defp commit(dir, scope) do
+    case System.cmd("git", ~w[rev-parse --short HEAD], cd: dir, stderr_to_stdout: true) do
+      {sha, 0} -> String.trim(sha) <> if(dirty?(dir, scope), do: " (dirty)", else: "")
       _ -> "unknown"
     end
   end
 
   # scoped to what can affect a measurement, so unrelated edits elsewhere in the
   # working tree don't mark every report dirty
-  defp dirty? do
+  defp dirty?(dir, scope) do
     match?(
       {output, 0} when output != "",
-      System.cmd("git", ~w[status --porcelain -- lib src mix.exs bench])
+      System.cmd("git", ["status", "--porcelain", "--" | scope], cd: dir)
     )
   end
 

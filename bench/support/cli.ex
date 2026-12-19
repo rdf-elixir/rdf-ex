@@ -3,8 +3,10 @@ defmodule RDF.Bench.CLI do
   Suite discovery behind the `mix bench` alias.
 
   Kept out of `mix.exs` and loaded via `Code.require_file/1` like the rest of
-  the harness, so `bench/` stays a self-contained unit that can be copied into
-  another project with nothing but a four-line alias to port.
+  the harness, so the alias is a four-line shim, here and in a dependent
+  package, which loads the harness from its `rdf` dependency instead of copying
+  it (see `bench/README.md`). The suites are therefore the ones below the
+  working directory, not the ones beside this file.
 
   Deliberately independent of the rest of the harness: every suite script loads
   `setup.exs` itself, so this module only resolves arguments to script paths and
@@ -62,36 +64,32 @@ defmodule RDF.Bench.CLI do
   end
 
   defp listing do
+    suites = suites()
+
     """
     Available benchmark areas:
 
-    #{areas()}
+    #{commands(areas(suites))}
 
     Available benchmark suites:
 
-    #{suites()}
+    #{commands(suites)}
 
     See bench/README.md for the sizes, baseline and comparison workflow.
     """
   end
 
-  defp areas do
-    "#{@bench_dir}/*"
-    |> Path.wildcard()
-    |> Enum.filter(&File.dir?/1)
-    |> Enum.map(&Path.basename/1)
-    |> Enum.reject(&(&1 in (@internal_dirs ++ @unlisted_dirs)))
-    |> Enum.sort()
-    |> Enum.map_join("\n", &"  mix bench #{&1}")
-  end
+  # An area is a directory with a suite. What a project keeps beside its suites,
+  # the documents they read for instance, is not offered as one.
+  defp areas(suites), do: suites |> Enum.map(&Path.dirname/1) |> Enum.uniq()
 
   defp suites do
     "#{@bench_dir}/*/*.exs"
     |> Path.wildcard()
-    |> Enum.reject(&(Path.basename(Path.dirname(&1)) in (@internal_dirs ++ @unlisted_dirs)))
+    |> Enum.map(&Path.rootname(Path.relative_to(&1, @bench_dir)))
+    |> Enum.reject(&(Path.dirname(&1) in (@internal_dirs ++ @unlisted_dirs)))
     |> Enum.sort()
-    |> Enum.map_join("\n", fn script ->
-      "  mix bench #{Path.rootname(Path.relative_to(script, @bench_dir))}"
-    end)
   end
+
+  defp commands(names), do: Enum.map_join(names, "\n", &"  mix bench #{&1}")
 end

@@ -154,7 +154,73 @@ statement index, with no RNG at all and explicit blank node labels — because a
 baseline and the run compared against it have to measure byte-identical inputs,
 or part of the difference is just input noise.
 
+A directory below `bench/` is listed as an area when it holds a suite. What else
+lies there, the documents that suites read for instance, is not offered.
+
 Ad-hoc benchmarks written while working on something specific belong in
 `bench/local/`, which is git-ignored. They are runnable (`mix bench local/foo`)
 but not listed. Only suites meant to be re-run against future changes are
 committed.
+
+## Use in dependent packages
+
+A package that depends on RDF.ex doesn't copy `bench/support/`. It keeps its own
+suites and loads the harness from its `rdf` dependency, so that a fix of the
+harness is made once. The dependency has to be a checkout of RDF.ex for that,
+since the harness is not part of the Hex package; the packages of the RDF.ex
+family take one from `../rdf` with `RDF_EX_PACKAGES_SRC=LOCAL`.
+
+Such a package carries:
+
+- `{:benchee, "~> 1.5", only: :dev}` among its dependencies, and `/bench/local/`
+  and `/bench/results` in its `.gitignore`
+- a loader as its `bench/support/setup.exs`:
+
+  ```elixir
+  support =
+    case System.get_env("RDF_BENCH_SUPPORT") do
+      empty when empty in [nil, ""] -> Path.join(Mix.Project.deps_paths()[:rdf], "bench/support")
+      dir -> dir
+    end
+
+  unless File.regular?(Path.join(support, "setup.exs")) do
+    Mix.raise("""
+    no benchmark harness at #{support}
+
+    The benchmarks use the harness of RDF.ex. Run them with a checkout of RDF.ex as the
+    rdf dependency (RDF_EX_PACKAGES_SRC=LOCAL), or set RDF_BENCH_SUPPORT to the
+    bench/support directory of such a checkout.
+    """)
+  end
+
+  Code.require_file(Path.join(support, "cli.ex"))
+  Code.require_file(Path.join(support, "setup.exs"))
+  ```
+
+- the `bench` alias in its `mix.exs`, which requires this loader where the one
+  of RDF.ex requires `cli.ex`
+- its suites under `bench/<area>/`, which start like the ones here, with
+  `Code.require_file(Path.expand("../support/setup.exs", __DIR__))`
+
+Everything above holds for such a package as it does here. The harness looks
+for the suites and the results below the working directory, and it names the
+temporary directory of the file suites after the project, so that runs of two
+projects at the same time keep their files.
+
+A report names the commit of the project the suites run in. A dependency that is
+a checkout is measured in the state of its working tree, so each of them gets a
+row of its own, `Commit of rdf` first of all, which is also the state of the
+harness.
+
+`RDF_BENCH_SUPPORT` names the `bench/support` directory of a checkout where the
+dependency has none: in an older checkout of the package, whose `rdf` comes from
+Hex. Its `mix.exs` doesn't carry the alias either, so copy `bench/` of the
+package over it and name both:
+
+```sh
+RDF_BENCH_SUPPORT=../rdf/bench/support \
+  BENCH_SAVE=baseline mix run ../rdf/bench/support/run.exs serialization
+```
+
+The report of such a run has a row for the commit of the harness, which no
+dependency stands for there.

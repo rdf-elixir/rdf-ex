@@ -2,9 +2,15 @@ defmodule RDF.Bench do
   @moduledoc """
   Shared configuration and helpers for the benchmark suites under `bench/`.
 
-  Loaded via `Code.require_file/1` by the `mix bench` alias rather than compiled
-  with the application: the benchmarks run in `:dev`, where `test/support` isn't
+  Loaded via `Code.require_file/1` by the suites rather than compiled with the
+  application: the benchmarks run in `:dev`, where `test/support` isn't
   compiled, so the harness has to be self-contained.
+
+  The suites need not be the ones of RDF.ex: a dependent package loads this
+  harness from its `rdf` dependency (see `bench/README.md`). So nothing here may
+  assume the project it runs in. Suites and results are found relative to the
+  working directory, names come from the Mix project, and only the files of the
+  harness itself are found relative to `__DIR__`.
   """
 
   alias Benchee.System, as: BencheeSystem
@@ -232,13 +238,17 @@ defmodule RDF.Bench do
   @doc """
   Runs `fun` with a clean temporary directory and removes it afterwards.
 
+  The directory is named after the project, so that runs of two projects at the
+  same time don't remove the files of each other. Runs of one project share it,
+  which is how a run removes what a killed one left behind.
+
   File benchmarks measure the filesystem and the page cache alongside the
   serialization itself, so they are meaningful for comparing streaming against
   non-streaming within one run, not as absolute throughput numbers.
   """
   @spec with_tmp_dir((Path.t() -> result)) :: result when result: any
   def with_tmp_dir(fun) do
-    dir = Path.join(System.tmp_dir!(), "rdf-bench")
+    dir = Path.join(System.tmp_dir!(), "#{Mix.Project.config()[:app]}-bench")
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
 
