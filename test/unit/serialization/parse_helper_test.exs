@@ -28,6 +28,17 @@ defmodule RDF.Serialization.ParseHelperTest do
         assert ParseHelper.string_unescape(input) == output
       end)
     end
+
+    test "an escaped backslash is not the start of a codepoint escape sequence" do
+      for {input, output} <- [
+            {~S"\\u0041", ~S"\u0041"},
+            {~S"\\U00012345", ~S"\U00012345"},
+            {~S"\\\U00010000", "\\\xF0\x90\x80\x80"},
+            {~S"\\\\U00012345", ~S"\\U00012345"}
+          ] do
+        assert ParseHelper.string_unescape(input) == output
+      end
+    end
   end
 
   describe "IRI escaping" do
