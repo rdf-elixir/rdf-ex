@@ -88,7 +88,11 @@ defmodule RDF.Serialization.ParseHelper do
   defp iri_unescape_map(e), do: e
 
   def unescape_8digit_unicode_seq(string) do
-    String.replace(string, ~r/\\U([0-9]|[A-F]|[a-f]){2}(([0-9]|[A-F]|[a-f]){6})/, "\\u{\\2}")
+    # An escaped backslash is matched too, so that a U after it isn't taken for an escape.
+    Regex.replace(~r/\\\\|\\U[0-9A-Fa-f]{2}([0-9A-Fa-f]{6})/, string, fn
+      "\\\\", _ -> "\\\\"
+      _, digits -> "\\u{#{digits}}"
+    end)
   end
 
   def error_description(error_descriptor) when is_list(error_descriptor) do

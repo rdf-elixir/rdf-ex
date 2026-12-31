@@ -37,6 +37,8 @@ Elixir versions < 1.16 are no longer supported.
 - `RDF.Data.filter/2` and `RDF.Data.reject/2` lost the prefixes of the graphs of a dataset
 - error messages of `RDF.Namespace`, `RDF.Vocabulary.Namespace` and `RDF.PropertyMap`
   showed module names with their internal `Elixir.` prefix
+- the decoders took an escaped backslash followed by `U` and eight hexadecimal digits
+  for a `\U` escape sequence
 
 [Compare v3.0.1...HEAD](https://github.com/rdf-elixir/rdf-ex/compare/v3.0.1...HEAD)
 
