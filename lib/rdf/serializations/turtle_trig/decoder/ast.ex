@@ -2,6 +2,7 @@ defmodule RDF.TurtleTriG.Decoder.AST do
   @moduledoc false
 
   alias RDF.{Graph, Dataset, IRI, Literal}
+  alias RDF.Serialization.ParseHelper
   alias RDF.TurtleTriG.Decoder.State
 
   def build_dataset(ast, base_iri, opts \\ []) do
@@ -151,7 +152,7 @@ defmodule RDF.TurtleTriG.Decoder.AST do
          state
        ) do
     {datatype, statements, state} = resolve_node(datatype, statements, state)
-    {Literal.new(value, datatype: datatype), statements, state}
+    {value |> ParseHelper.string_unescape() |> Literal.new(datatype: datatype), statements, state}
   end
 
   defp resolve_node({:collection, []}, statements, state) do
