@@ -279,6 +279,34 @@ defmodule RDF.Turtle.DecoderTest do
                Graph.new({EX.spiderman(), EX.p(), RDF.literal(42)}, prefixes: %{xsd: NS.XSD})
     end
 
+    test "a typed literal with escape sequences" do
+      for {turtle, lexical} <- [
+            {~S("a\\b \"c\"\n\t\u00E9"), "a\\b \"c\"\n\té"},
+            {~S("""a\\b "c\""""), ~S(a\b "c")},
+            {~S('{"a": "\\\\S"}'), ~S({"a": "\\S"})}
+          ],
+          datatype <- ["<http://example.org/#dt>", "ex:dt"] do
+        assert Turtle.Decoder.decode!("""
+               @prefix ex: <http://example.org/#> .
+               <http://example.org/#S> <http://example.org/#p> #{turtle}^^#{datatype} .
+               """)
+               |> RDF.Data.statements() ==
+                 [
+                   {RDF.iri(EX.S), EX.p(),
+                    RDF.literal(lexical, datatype: "http://example.org/#dt")}
+                 ]
+      end
+    end
+
+    test "a typed literal with escape sequences is the same after a roundtrip" do
+      graph =
+        Graph.new(
+          {EX.S, EX.p(), RDF.literal(~S({"a": "\\S"}), datatype: "http://example.org/#dt")}
+        )
+
+      assert graph |> Turtle.write_string!() |> Turtle.read_string!() |> Graph.equal?(graph)
+    end
+
     test "a language tagged literal" do
       assert Turtle.Decoder.decode!("""
              <http://example.org/#S> <http://example.org/#p> "foo"@en .

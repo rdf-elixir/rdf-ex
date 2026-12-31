@@ -25,6 +25,8 @@ Elixir versions < 1.16 are no longer supported.
 
 ### Fixed
 
+- the Turtle and TriG decoders left the escape sequences of literals with a datatype
+  unresolved
 - the `write_file/3` functions on `RDF.Serialization` and the serialization format
   modules returned `:ok` also when the write failed with an error result instead of
   an exception

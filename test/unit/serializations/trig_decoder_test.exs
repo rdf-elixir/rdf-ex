@@ -373,6 +373,34 @@ defmodule RDF.TriG.DecoderTest do
                Dataset.new({EX.spiderman(), EX.p(), RDF.literal(42)}, prefixes: %{xsd: NS.XSD})
     end
 
+    test "a typed literal with escape sequences" do
+      for {turtle, lexical} <- [
+            {~S("a\\b \"c\"\n\t\u00E9"), "a\\b \"c\"\n\té"},
+            {~S("""a\\b "c\""""), ~S(a\b "c")},
+            {~S('{"a": "\\\\S"}'), ~S({"a": "\\S"})}
+          ],
+          datatype <- ["<http://example.org/#dt>", "ex:dt"] do
+        assert TriG.Decoder.decode!("""
+               @prefix ex: <http://example.org/#> .
+               <http://example.org/#S> <http://example.org/#p> #{turtle}^^#{datatype} .
+               """)
+               |> RDF.Data.statements() ==
+                 [
+                   {RDF.iri(EX.S), EX.p(),
+                    RDF.literal(lexical, datatype: "http://example.org/#dt"), nil}
+                 ]
+      end
+    end
+
+    test "a typed literal with escape sequences is the same after a roundtrip" do
+      dataset =
+        Dataset.new(
+          {EX.S, EX.p(), RDF.literal(~S({"a": "\\S"}), datatype: "http://example.org/#dt")}
+        )
+
+      assert dataset |> TriG.write_string!() |> TriG.read_string!() |> Dataset.equal?(dataset)
+    end
+
     test "a language tagged literal" do
       assert TriG.Decoder.decode!("""
              { <http://example.org/#S> <http://example.org/#p> "foo"@en . }
